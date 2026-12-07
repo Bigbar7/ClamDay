@@ -1,0 +1,3200 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>静心日程 · CalmDay v2.5 — 事前梳理与一屏时间工作台</title>
+  <style>
+    /* =========================================================================
+       设计系统变量：温和低焦虑配色（零外部依赖，离线秒开）
+       ========================================================================= */
+    :root {
+      --bg: #F7F6F2;
+      --card: #FFFFFF;
+      --sage: #5B7A67;
+      --sage-dark: #486352;
+      --sage-light: #EAF0EC;
+      --sage-border: #CFE0D5;
+      --teal: #4E7878;
+      --teal-light: #E7F1F1;
+      --terra: #C98A5B;
+      --terra-light: #FBF1E8;
+      --ink: #2F3430;
+      --muted: #6E7570;
+      --subtle: #969E98;
+      --border: #E5E2DA;
+      --sand: #F0EDE5;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 16px;
+      --radius-xl: 20px;
+      --shadow-sm: 0 2px 8px rgba(47, 52, 48, 0.04);
+      --shadow-md: 0 10px 28px rgba(47, 52, 48, 0.08);
+      --shadow-modal: 0 24px 64px rgba(35, 42, 37, 0.2);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      height: 100vh;
+      width: 100vw;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--ink);
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      font-size: 13px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    input, textarea, select, button {
+      font-family: inherit;
+      color: inherit;
+    }
+    input, textarea {
+      user-select: text;
+    }
+    button {
+      cursor: pointer;
+      border: none;
+      background: transparent;
+    }
+
+    /* 细腻滚动条 */
+    .scroll-y {
+      overflow-y: auto;
+      overflow-x: hidden;
+    }
+    .scroll-y::-webkit-scrollbar {
+      width: 5px;
+    }
+    .scroll-y::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .scroll-y::-webkit-scrollbar-thumb {
+      background: rgba(91, 122, 103, 0.22);
+      border-radius: 999px;
+    }
+    .scroll-y::-webkit-scrollbar-thumb:hover {
+      background: rgba(91, 122, 103, 0.42);
+    }
+
+    .hidden { display: none !important; }
+    .truncate {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* =========================================================================
+       顶部导航栏 (固定高度 68px)
+       ========================================================================= */
+    .topbar {
+      height: 68px;
+      background: rgba(255, 255, 255, 0.96);
+      border-bottom: 1px solid var(--border);
+      padding: 0 18px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-shrink: 0;
+    }
+    .brand-icon {
+      width: 36px;
+      height: 36px;
+      border-radius: 11px;
+      background: var(--sage-light);
+      border: 1px solid var(--sage-border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 17px;
+    }
+    .brand-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .brand-ver {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 6px;
+      border-radius: 6px;
+      background: var(--sage-light);
+      color: var(--sage-dark);
+    }
+    .brand-date {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    /* 加大版极速收集箱输入框 (48px 高, 15px 字号) */
+    .inbox-hero {
+      flex: 1;
+      max-width: 720px;
+      height: 48px;
+      background: var(--bg);
+      border: 1.5px solid var(--border);
+      border-radius: 14px;
+      display: flex;
+      align-items: center;
+      padding: 0 6px 0 14px;
+      gap: 10px;
+      transition: border-color 0.18s, box-shadow 0.18s, background 0.18s;
+    }
+    .inbox-hero:focus-within {
+      background: #FFFFFF;
+      border-color: var(--sage);
+      box-shadow: 0 0 0 4px rgba(91, 122, 103, 0.15);
+    }
+    .inbox-hero input {
+      flex: 1;
+      min-width: 0;
+      border: none;
+      background: transparent;
+      font-size: 15px;
+      color: var(--ink);
+      outline: none;
+    }
+    .inbox-hero input::placeholder {
+      color: var(--subtle);
+    }
+    .kbd-hint {
+      font-size: 11px;
+      color: var(--subtle);
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 2px 7px;
+      flex-shrink: 0;
+    }
+    .btn-primary {
+      background: var(--sage);
+      color: #FFFFFF;
+      font-weight: 600;
+      border-radius: 10px;
+      transition: background 0.15s, transform 0.1s;
+    }
+    .btn-primary:hover { background: var(--sage-dark); }
+    .btn-primary:active { transform: scale(0.98); }
+
+    .btn-ghost {
+      background: var(--bg);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      font-weight: 500;
+      transition: all 0.15s;
+    }
+    .btn-ghost:hover {
+      background: var(--sand);
+      color: var(--ink);
+    }
+
+    .inbox-submit-btn {
+      height: 36px;
+      padding: 0 15px;
+      font-size: 13px;
+      flex-shrink: 0;
+    }
+
+    .topbar-actions {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .topbar-btn {
+      height: 36px;
+      padding: 0 11px;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .topbar-wrapup {
+      height: 36px;
+      padding: 0 14px;
+      font-size: 12px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    /* =========================================================================
+       三栏主工作台 (严格 calc(100vh - 68px))
+       ========================================================================= */
+    .workspace {
+      height: calc(100vh - 68px);
+      display: flex;
+      gap: 14px;
+      padding: 14px;
+      overflow: hidden;
+    }
+    .col-left {
+      width: 31%;
+      min-width: 300px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      padding-right: 3px;
+    }
+    .col-mid {
+      width: 43%;
+      min-width: 360px;
+      height: 100%;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 14px;
+      box-shadow: var(--shadow-sm);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .col-right {
+      width: 26%;
+      min-width: 250px;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+
+    /* 通用卡片 */
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-lg);
+      padding: 13px 14px;
+      box-shadow: var(--shadow-sm);
+      flex-shrink: 0;
+    }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .panel-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+    }
+    .badge {
+      font-size: 10px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--sand);
+      color: var(--muted);
+    }
+    .badge-sage { background: var(--sage-light); color: var(--sage-dark); }
+    .badge-teal { background: var(--teal-light); color: var(--teal); }
+    .badge-terra { background: var(--terra-light); color: #9E6337; }
+
+    .mini-btn {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 9px;
+      border-radius: 8px;
+      background: var(--sage-light);
+      color: var(--sage-dark);
+      transition: all 0.15s;
+    }
+    .mini-btn:hover { background: var(--sage); color: #FFF; }
+    .mini-btn-teal {
+      background: var(--teal-light);
+      color: var(--teal);
+    }
+    .mini-btn-teal:hover { background: var(--teal); color: #FFF; }
+
+    /* =========================================================================
+       左栏：收集箱 / 跨天事项 / 单日任务池
+       ========================================================================= */
+    .inbox-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 7px 9px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid rgba(229, 226, 218, 0.8);
+      margin-bottom: 6px;
+    }
+    .inbox-item:last-child { margin-bottom: 0; }
+    .inbox-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .chip-btn {
+      font-size: 10px;
+      padding: 3px 6px;
+      border-radius: 6px;
+      background: #FFF;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      transition: all 0.14s;
+    }
+    .chip-btn:hover { border-color: var(--sage); color: var(--sage-dark); }
+    .chip-btn-sage {
+      background: var(--sage-light);
+      border-color: var(--sage-border);
+      color: var(--sage-dark);
+      font-weight: 600;
+    }
+    .chip-btn-sage:hover { background: var(--sage); color: #FFF; }
+
+    /* 任务卡片 */
+    .task-card {
+      padding: 11px 12px;
+      border-radius: 13px;
+      background: #FAF9F6;
+      border: 1px solid var(--border);
+      margin-bottom: 9px;
+      cursor: grab;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .task-card:last-child { margin-bottom: 0; }
+    .task-card:hover { border-color: var(--sage); background: #FFFFFF; }
+    .task-card:active { cursor: grabbing; }
+
+    .task-card-top {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .task-card-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      line-height: 1.35;
+    }
+    .status-pill {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 2px 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .status-planned {
+      background: var(--sage-light);
+      color: var(--sage-dark);
+      border: 1px solid var(--sage-border);
+    }
+    .status-unplanned {
+      background: var(--sand);
+      color: var(--muted);
+      border: 1px solid var(--border);
+    }
+
+    .progress-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      margin-top: 7px;
+      font-size: 11px;
+      color: var(--muted);
+    }
+    .progress-track {
+      flex: 1;
+      height: 6px;
+      background: #E6E3DC;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .progress-fill {
+      height: 100%;
+      background: var(--teal);
+      border-radius: 999px;
+      transition: width 0.25s ease;
+    }
+
+    .next-action-bar {
+      margin-top: 8px;
+      padding: 5px 8px;
+      border-radius: 8px;
+      background: var(--sage-light);
+      border: 1px solid var(--sage-border);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+    }
+    .next-tag {
+      background: var(--sage);
+      color: #FFF;
+      font-size: 10px;
+      font-weight: 700;
+      padding: 1px 6px;
+      border-radius: 5px;
+      flex-shrink: 0;
+    }
+
+    .task-card-footer {
+      margin-top: 9px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .btn-group {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    .plan-entry-btn {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 4px 8px;
+      border-radius: 7px;
+      background: #FFFFFF;
+      border: 1px solid var(--sage-border);
+      color: var(--sage-dark);
+      transition: all 0.15s;
+    }
+    .plan-entry-btn:hover {
+      background: var(--sage);
+      color: #FFF;
+      border-color: var(--sage);
+    }
+
+    /* 就地展开的子步骤 */
+    .inline-subtasks {
+      margin-top: 9px;
+      padding-top: 9px;
+      border-top: 1px dashed var(--border);
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .inline-st-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 7px;
+      border-radius: 8px;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      font-size: 12px;
+    }
+    .inline-st-row:hover { border-color: var(--sage); }
+    .inline-st-row.done { opacity: 0.6; }
+    .inline-st-row.done .st-text { text-decoration: line-through; color: var(--subtle); }
+    .drag-grip {
+      color: var(--subtle);
+      cursor: grab;
+      font-size: 12px;
+      line-height: 1;
+    }
+    .wait-tag {
+      font-size: 10px;
+      padding: 1px 5px;
+      border-radius: 5px;
+      background: var(--terra-light);
+      color: #9E6337;
+      border: 1px solid rgba(201, 138, 91, 0.35);
+      flex-shrink: 0;
+    }
+
+    /* =========================================================================
+       中栏：容量条 + 09:00–18:00 等比自适应时间轴
+       ========================================================================= */
+    .timeline-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding-bottom: 10px;
+      margin-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+      flex-shrink: 0;
+    }
+    .cap-box {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 6px 10px;
+    }
+    .cap-info {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .cap-text {
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      align-items: center;
+      gap: 5px;
+    }
+    .cap-bar-track {
+      width: 155px;
+      height: 6px;
+      background: #E2DFD7;
+      border-radius: 999px;
+      overflow: hidden;
+    }
+    .cap-bar-fill {
+      height: 100%;
+      background: var(--sage);
+      border-radius: 999px;
+      transition: width 0.25s, background 0.25s;
+    }
+    .cap-bar-fill.over { background: var(--terra); }
+    .cap-select {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 6px;
+      border-radius: 7px;
+      border: 1px solid var(--border);
+      background: #FFFFFF;
+      color: var(--ink);
+      outline: none;
+    }
+    .cap-warn {
+      font-size: 10px;
+      font-weight: 600;
+      padding: 3px 7px;
+      border-radius: 7px;
+      background: var(--terra-light);
+      color: #9E6337;
+      border: 1px solid rgba(201, 138, 91, 0.35);
+    }
+
+    .timeline-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      position: relative;
+    }
+    .timeline-hours {
+      width: 44px;
+      flex-shrink: 0;
+      position: relative;
+      font-size: 11px;
+      color: var(--subtle);
+      font-weight: 500;
+    }
+    .timeline-canvas {
+      flex: 1;
+      position: relative;
+      background: #FAF9F6;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .slots-layer {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .time-slot {
+      flex: 1;
+      border-top: 1px dashed rgba(229, 226, 218, 0.65);
+      transition: background 0.12s;
+    }
+    .time-slot.hour-start {
+      border-top: 1px solid var(--border);
+    }
+    .time-slot:first-child { border-top: none; }
+    .time-slot.drop-active {
+      background: rgba(91, 122, 103, 0.16);
+      outline: 1.5px dashed var(--sage);
+      outline-offset: -1px;
+    }
+    .blocks-layer {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+    }
+    .tl-block {
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      border-radius: 10px;
+      border: 1px solid var(--sage-border);
+      background: var(--sage-light);
+      padding: 4px 9px;
+      pointer-events: auto;
+      cursor: grab;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+      box-shadow: 0 2px 6px rgba(47, 52, 48, 0.05);
+      transition: box-shadow 0.15s;
+    }
+    .tl-block:hover { box-shadow: 0 4px 12px rgba(47, 52, 48, 0.1); }
+    .tl-block.is-multi {
+      background: var(--teal-light);
+      border-color: rgba(78, 120, 120, 0.35);
+    }
+    .tl-block.is-done {
+      background: var(--sand);
+      border-color: var(--border);
+      color: var(--subtle);
+    }
+    .tl-block-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      min-width: 0;
+    }
+    .tl-block-left {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+      flex: 1;
+    }
+    .tl-block-title {
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .tl-block.is-done .tl-block-title { text-decoration: line-through; }
+    .tl-block-meta {
+      font-size: 10px;
+      color: var(--muted);
+      flex-shrink: 0;
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .tl-block-parent {
+      font-size: 10px;
+      color: var(--teal);
+      padding-left: 20px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .resize-handle {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 7px;
+      cursor: ns-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .resize-handle::after {
+      content: "";
+      width: 26px;
+      height: 3px;
+      border-radius: 999px;
+      background: rgba(91, 122, 103, 0.35);
+      opacity: 0;
+      transition: opacity 0.15s;
+    }
+    .tl-block:hover .resize-handle::after { opacity: 1; }
+
+    /* =========================================================================
+       右栏：每日焦点 / 完成清单 / 等待他人跟进
+       ========================================================================= */
+    .right-panel-flex {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .quick-row {
+      display: flex;
+      gap: 6px;
+    }
+    .quick-input {
+      flex: 1;
+      min-width: 0;
+      height: 32px;
+      padding: 0 10px;
+      font-size: 12px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      outline: none;
+    }
+    .quick-input:focus {
+      background: #FFF;
+      border-color: var(--sage);
+    }
+    .focus-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 6px 9px;
+      border-radius: 9px;
+      background: var(--terra-light);
+      border: 1px solid rgba(201, 138, 91, 0.25);
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+    .done-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 6px;
+      padding: 7px 9px;
+      border-radius: 9px;
+      background: var(--bg);
+      border: 1px solid rgba(229, 226, 218, 0.8);
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+    .wait-item {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 8px 10px;
+      border-radius: 10px;
+      background: var(--terra-light);
+      border: 1px solid rgba(201, 138, 91, 0.28);
+      margin-bottom: 6px;
+      font-size: 12px;
+    }
+    .empty-hint {
+      font-size: 11px;
+      color: var(--subtle);
+      text-align: center;
+      padding: 12px 8px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px dashed var(--border);
+    }
+
+    /* =========================================================================
+       准全屏大弹框系统（原生 CSS 明确尺寸 + 全屏切换）
+       ========================================================================= */
+    .modal-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 60;
+      background: rgba(35, 42, 37, 0.38);
+      backdrop-filter: blur(4px);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .modal-workbench {
+      width: min(94vw, 1380px);
+      height: 90vh;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-modal);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: popIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: width 0.2s, height 0.2s, border-radius 0.2s;
+    }
+    .modal-large {
+      width: min(88vw, 1160px);
+      height: 86vh;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: var(--radius-xl);
+      box-shadow: var(--shadow-modal);
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      animation: popIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+      transition: width 0.2s, height 0.2s, border-radius 0.2s;
+    }
+    .modal-fullscreen {
+      width: 100vw !important;
+      height: 100vh !important;
+      max-width: 100vw !important;
+      border-radius: 0 !important;
+      border: none !important;
+    }
+    @keyframes popIn {
+      from { opacity: 0; transform: scale(0.97) translateY(8px); }
+      to   { opacity: 1; transform: scale(1) translateY(0); }
+    }
+
+    .modal-header {
+      padding: 18px 28px;
+      background: #F4F7F5;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      flex-shrink: 0;
+    }
+    .modal-close-group {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-shrink: 0;
+    }
+    .modal-ctrl-btn {
+      height: 34px;
+      padding: 0 12px;
+      border-radius: 9px;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.15s;
+    }
+    .modal-ctrl-btn:hover { border-color: var(--sage); color: var(--ink); }
+
+    /* 两阶段步骤切换器 */
+    .stepper {
+      display: inline-flex;
+      background: #E6ECE8;
+      padding: 4px;
+      border-radius: 12px;
+      gap: 4px;
+    }
+    .step-tab {
+      padding: 8px 18px;
+      border-radius: 9px;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      transition: all 0.16s;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .step-tab.active {
+      background: #FFFFFF;
+      color: var(--sage-dark);
+      box-shadow: 0 2px 8px rgba(47, 52, 48, 0.08);
+    }
+
+    /* 阶段 ①：三卡片事前梳理布局 */
+    .stage1-body {
+      flex: 1;
+      min-height: 0;
+      padding: 24px 28px;
+      background: var(--bg);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+    .guide-card {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 20px 24px;
+      box-shadow: var(--shadow-sm);
+    }
+    .guide-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 6px;
+    }
+    .guide-card-title {
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--ink);
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .guide-card-desc {
+      font-size: 12.5px;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+    .field-grid-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 16px;
+    }
+    .field-grid-3 {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr;
+      gap: 14px;
+    }
+    .field-label {
+      display: block;
+      font-size: 12.5px;
+      font-weight: 600;
+      color: var(--ink);
+      margin-bottom: 6px;
+    }
+    .field-input, .field-textarea {
+      width: 100%;
+      padding: 10px 13px;
+      font-size: 14px;
+      border-radius: 11px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--ink);
+      outline: none;
+      transition: all 0.15s;
+    }
+    .field-input:focus, .field-textarea:focus {
+      background: #FFFFFF;
+      border-color: var(--sage);
+      box-shadow: 0 0 0 3px rgba(91, 122, 103, 0.12);
+    }
+    .field-textarea {
+      resize: vertical;
+      min-height: 76px;
+      line-height: 1.55;
+    }
+
+    /* 前置资源清单 */
+    .res-list {
+      margin-top: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .res-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 9px 12px;
+      border-radius: 10px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      font-size: 13.5px;
+    }
+    .res-add-bar {
+      margin-top: 12px;
+      display: flex;
+      gap: 8px;
+    }
+
+    /* 阶段 ②：左右分栏（34% 蓝图卡 + 66% 拆解区） */
+    .stage2-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .blueprint-col {
+      width: 34%;
+      min-width: 310px;
+      height: 100%;
+      background: #F4F6F3;
+      border-right: 1px solid var(--border);
+      padding: 20px 22px;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .bp-section {
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    .bp-label {
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--sage-dark);
+      margin-bottom: 5px;
+      text-transform: uppercase;
+      letter-spacing: 0.02em;
+    }
+    .bp-val {
+      font-size: 13px;
+      color: var(--ink);
+      line-height: 1.5;
+      white-space: pre-wrap;
+    }
+    .bp-empty {
+      font-size: 12px;
+      color: var(--subtle);
+      font-style: italic;
+    }
+
+    .breakdown-col {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      display: flex;
+      flex-direction: column;
+      background: #FFFFFF;
+    }
+    .template-bar {
+      padding: 14px 24px;
+      border-bottom: 1px solid var(--border);
+      background: #FAF9F6;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+      flex-shrink: 0;
+    }
+    .tpl-btn {
+      padding: 6px 12px;
+      border-radius: 9px;
+      background: #FFFFFF;
+      border: 1px solid var(--sage-border);
+      color: var(--sage-dark);
+      font-size: 12px;
+      font-weight: 600;
+      transition: all 0.15s;
+    }
+    .tpl-btn:hover {
+      background: var(--sage);
+      color: #FFFFFF;
+      border-color: var(--sage);
+    }
+
+    .st-list-wrap {
+      flex: 1;
+      min-height: 0;
+      padding: 18px 24px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .st-big-row {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 13px 15px;
+      border-radius: 13px;
+      background: #FAF9F6;
+      border: 1px solid var(--border);
+      font-size: 15px;
+      transition: all 0.15s;
+    }
+    .st-big-row:hover {
+      background: #FFFFFF;
+      border-color: var(--sage);
+      box-shadow: var(--shadow-sm);
+    }
+    .st-big-row.done { opacity: 0.6; }
+    .st-big-row.done .st-big-text { text-decoration: line-through; color: var(--subtle); }
+    .st-big-row.drag-over { border-top: 2.5px solid var(--sage); }
+
+    .st-footer-bar {
+      padding: 16px 24px;
+      border-top: 1px solid var(--border);
+      background: #FFFFFF;
+      flex-shrink: 0;
+    }
+    .st-hero-input-row {
+      display: flex;
+      gap: 10px;
+    }
+    .st-hero-input {
+      flex: 1;
+      height: 52px;
+      padding: 0 18px;
+      font-size: 15px;
+      border-radius: 14px;
+      border: 1.5px solid var(--border);
+      background: var(--bg);
+      outline: none;
+      transition: all 0.15s;
+    }
+    .st-hero-input:focus {
+      background: #FFFFFF;
+      border-color: var(--sage);
+      box-shadow: 0 0 0 4px rgba(91, 122, 103, 0.14);
+    }
+
+    .modal-footer {
+      padding: 14px 28px;
+      background: #FFFFFF;
+      border-top: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    /* Toast */
+    #toast {
+      position: fixed;
+      bottom: 22px;
+      left: 50%;
+      transform: translateX(-50%) translateY(10px);
+      background: var(--ink);
+      color: #FFFFFF;
+      padding: 9px 18px;
+      border-radius: 11px;
+      font-size: 12.5px;
+      font-weight: 500;
+      box-shadow: var(--shadow-md);
+      opacity: 0;
+      pointer-events: none;
+      transition: all 0.2s ease;
+      z-index: 90;
+    }
+    #toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+  </style>
+</head>
+<body>
+
+  <!-- ==================== 顶部导航栏 (68px) ==================== -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon">🌿</div>
+      <div>
+        <div class="brand-title">
+          <span>静心日程</span>
+          <span class="brand-ver">CalmDay v2.5</span>
+        </div>
+        <div id="todayDateLabel" class="brand-date">加载中...</div>
+      </div>
+    </div>
+
+    <!-- 中间最宽主视觉区：48px 加大版极速收集箱 -->
+    <form id="quickInboxForm" class="inbox-hero">
+      <span style="font-size:16px; flex-shrink:0;">📥</span>
+      <input
+        id="quickInboxInput"
+        type="text"
+        autocomplete="off"
+        placeholder="随时清空大脑：输入任何突发想法或任务，按回车秒进收集箱（快捷键 / 或 Ctrl+K）"
+      />
+      <span class="kbd-hint">/</span>
+      <button type="submit" class="btn-primary inbox-submit-btn">+ 收入</button>
+    </form>
+
+    <div class="topbar-actions">
+      <button type="button" class="btn-ghost topbar-btn" onclick="exportJSON()" title="导出 JSON 备份">导出</button>
+      <button type="button" class="btn-ghost topbar-btn" onclick="document.getElementById('importFile').click()" title="导入 JSON 备份">导入</button>
+      <input id="importFile" type="file" accept="application/json" class="hidden" onchange="importJSON(event)" />
+      <button type="button" class="btn-primary topbar-wrapup" onclick="openWrapUpModal()">
+        <span>🌙</span>
+        <span>下班平和结算</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- ==================== 三栏主工作台 (calc(100vh - 68px)) ==================== -->
+  <main class="workspace">
+
+    <!-- 左栏 (31%)：收集箱 + 跨天事项 + 单日任务池 -->
+    <section class="col-left scroll-y">
+      <!-- 1. 极速收集箱 -->
+      <div class="panel">
+        <div class="panel-header" style="margin-bottom: 8px;">
+          <div class="panel-title" style="cursor:pointer;" onclick="toggleInboxCollapse()">
+            <span id="inboxArrow">▾</span>
+            <span>📥 极速收集箱</span>
+            <span id="inboxCount" class="badge">0</span>
+          </div>
+          <span style="font-size:11px; color:var(--subtle);">先记下，稍后归类</span>
+        </div>
+        <div id="inboxBody"></div>
+      </div>
+
+      <!-- 2. 跨天持续事项 -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>🏔️ 跨天持续事项</span>
+            <span id="multiCount" class="badge badge-teal">0</span>
+          </div>
+          <button type="button" class="mini-btn mini-btn-teal" onclick="openTaskModal('multiday')">+ 新建跨天</button>
+        </div>
+        <div id="multiList"></div>
+      </div>
+
+      <!-- 3. 单日任务池 -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>📋 单日任务池</span>
+            <span id="singleCount" class="badge badge-sage">0</span>
+          </div>
+          <button type="button" class="mini-btn" onclick="openTaskModal('single')">+ 新建单日</button>
+        </div>
+        <div id="singleList"></div>
+      </div>
+    </section>
+
+    <!-- 中栏 (43%)：今日时间容量条 + 09:00–18:00 等比自适应时间轴 -->
+    <section class="col-mid">
+      <div class="timeline-header">
+        <div>
+          <div class="panel-title">🗓️ 今日时间轴 <span style="font-weight:400; font-size:11px; color:var(--subtle);">09:00–18:00 · 拖拽排期</span></div>
+        </div>
+        <div class="cap-box">
+          <div class="cap-info">
+            <div class="cap-text">
+              <span>已排 <strong id="capUsed" style="color:var(--ink);">0h</strong> /</span>
+              <select id="capLimitSelect" class="cap-select" onchange="changeCapacityLimit(this.value)">
+                <option value="5">5h</option>
+                <option value="5.5" selected>5.5h</option>
+                <option value="6">6h</option>
+                <option value="6.5">6.5h</option>
+              </select>
+              <span id="capBuffer" style="color:var(--sage); font-weight:600;">· 缓冲 5.5h</span>
+            </div>
+            <div class="cap-bar-track">
+              <div id="capBarFill" class="cap-bar-fill" style="width:0%;"></div>
+            </div>
+          </div>
+          <span id="capWarn" class="cap-warn hidden">已超出建议容量，记得留出缓冲</span>
+        </div>
+      </div>
+
+      <div class="timeline-body">
+        <div id="timelineHours" class="timeline-hours"></div>
+        <div id="timelineCanvas" class="timeline-canvas">
+          <div id="timelineSlots" class="slots-layer"></div>
+          <div id="timelineBlocks" class="blocks-layer"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右栏 (26%)：核心焦点 + 完成清单 + 等待他人跟进 -->
+    <section class="col-right">
+      <!-- 1. 今日核心焦点 -->
+      <div class="panel">
+        <div class="panel-header">
+          <div class="panel-title">
+            <span>⭐ 今日核心焦点</span>
+            <span id="focusCount" class="badge badge-terra">0/3</span>
+          </div>
+          <span style="font-size:11px; color:var(--subtle);">1~3 件大事</span>
+        </div>
+        <div id="focusList"></div>
+        <form id="quickFocusForm" class="quick-row" style="margin-top:6px;">
+          <input id="quickFocusInput" class="quick-input" type="text" placeholder="+ 锁定今日焦点（最多 3 件）" />
+          <button type="submit" class="mini-btn">锁定</button>
+        </form>
+      </div>
+
+      <!-- 2. 今日完成清单 -->
+      <div class="panel right-panel-flex">
+        <div class="panel-header" style="flex-shrink:0;">
+          <div class="panel-title">
+            <span>✅ 今日完成清单</span>
+            <span id="doneCount" class="badge badge-sage">0</span>
+          </div>
+          <span id="doneHours" style="font-size:11px; font-weight:600; color:var(--sage-dark);">0h</span>
+        </div>
+        <div id="doneList" class="scroll-y" style="flex:1; min-height:0; padding-right:2px;"></div>
+        <form id="quickDoneForm" class="quick-row" style="margin-top:8px; flex-shrink:0;">
+          <input id="quickDoneInput" class="quick-input" type="text" placeholder="+ 记录计划外完成（回车记一笔）" />
+          <button type="submit" class="mini-btn">记一笔</button>
+        </form>
+      </div>
+
+      <!-- 3. 等待他人跟进 (Waiting For) -->
+      <div class="panel" style="max-height: 31%; display:flex; flex-direction:column;">
+        <div class="panel-header" style="flex-shrink:0;">
+          <div class="panel-title">
+            <span>⏳ 等待他人跟进</span>
+            <span id="waitCount" class="badge badge-terra">0</span>
+          </div>
+          <span style="font-size:11px; color:var(--subtle);">防遗忘追踪</span>
+        </div>
+        <div id="waitingList" class="scroll-y" style="flex:1; min-height:0; padding-right:2px;"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- =========================================================================
+       弹框 1：v2.5 重磅升级 —— 大尺寸「🧭 事前梳理与拆解工作台」(94vw × 90vh)
+       ========================================================================= -->
+  <div id="workbenchModal" class="modal-overlay hidden" onclick="if(event.target===this) closeWorkbench()">
+    <div id="workbenchBox" class="modal-workbench">
+      <!-- 顶部：22px 原地编辑标题 + 元数据 + 两阶段步骤切换 + 全屏/关闭 -->
+      <div id="wbHeader" class="modal-header"></div>
+      <!-- 主体：阶段 ① 或 阶段 ② 动态渲染 -->
+      <div id="wbBody" style="flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden;"></div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       弹框 2：「新建 / 编辑任务」(88vw × 86vh)
+       ========================================================================= -->
+  <div id="taskModal" class="modal-overlay hidden" onclick="if(event.target===this) closeTaskModal()">
+    <div id="taskModalBox" class="modal-large">
+      <div class="modal-header">
+        <div style="display:flex; align-items:center; gap:12px;">
+          <h3 id="taskModalTitle" style="font-size:20px; font-weight:700;">新建任务</h3>
+          <span style="font-size:12px; color:var(--muted);">创建后可随时进入「🧭 事前梳理与拆解工作台」深度规划</span>
+        </div>
+        <div class="modal-close-group">
+          <button type="button" id="taskFsBtn" class="modal-ctrl-btn" onclick="toggleFullscreen('taskModalBox','taskFsBtn')">⛶ 全屏</button>
+          <button type="button" class="modal-ctrl-btn" onclick="closeTaskModal()">✕</button>
+        </div>
+      </div>
+
+      <form id="taskForm" style="flex:1; min-height:0; display:flex; flex-direction:column; overflow:hidden;">
+        <input type="hidden" id="taskEditId" />
+        <input type="hidden" id="taskEditOriginType" />
+
+        <div class="scroll-y" style="flex:1; padding:24px 28px; display:grid; grid-template-columns:5fr 7fr; gap:24px; background:var(--bg);">
+          <div style="display:flex; flex-direction:column; gap:16px;">
+            <div>
+              <label class="field-label">任务形态</label>
+              <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px; background:#EAE7DF; padding:4px; border-radius:12px;">
+                <button type="button" id="btnTypeSingle" onclick="setTaskType('single')" style="padding:9px; border-radius:9px; font-size:13px; font-weight:600;">📋 单日任务</button>
+                <button type="button" id="btnTypeMulti" onclick="setTaskType('multiday')" style="padding:9px; border-radius:9px; font-size:13px; font-weight:600;">🏔️ 跨天持续事项</button>
+              </div>
+            </div>
+
+            <div>
+              <label class="field-label">事项名称</label>
+              <input id="taskTitleInput" class="field-input" style="height:48px; font-size:16px; font-weight:600;" required placeholder="例如：撰写 Q4 业务复盘与明年规划报告" />
+            </div>
+
+            <div id="singleOnlyFields" style="display:flex; flex-direction:column; gap:14px;">
+              <div>
+                <label class="field-label">预计专注时长</label>
+                <select id="singleDurInput" class="field-input" style="height:44px;">
+                  <option value="0.5">30 分钟 (0.5h)</option>
+                  <option value="1" selected>1 小时 (1h)</option>
+                  <option value="1.5">1.5 小时</option>
+                  <option value="2">2 小时</option>
+                  <option value="3">3 小时</option>
+                </select>
+              </div>
+              <label style="display:flex; align-items:center; gap:8px; padding:11px 13px; border-radius:11px; background:var(--terra-light); border:1px solid rgba(201,138,91,0.3); cursor:pointer;">
+                <input id="taskPinFocus" type="checkbox" style="width:16px; height:16px; accent-color:var(--sage);" />
+                <span style="font-size:13px; font-weight:500;">⭐ 同步锁定为今日核心焦点</span>
+              </label>
+            </div>
+
+            <div id="multiOnlyFields" class="hidden" style="display:flex; flex-direction:column; gap:14px;">
+              <div class="field-grid-2">
+                <div>
+                  <label class="field-label">预计总工时 (小时)</label>
+                  <input id="multiHoursInput" type="number" min="1" max="200" step="0.5" value="6" class="field-input" style="height:44px;" />
+                </div>
+                <div>
+                  <label class="field-label">温和目标日期 (选填)</label>
+                  <input id="multiDateInput" type="date" class="field-input" style="height:44px;" />
+                </div>
+              </div>
+              <div style="padding:12px 14px; border-radius:11px; background:var(--teal-light); color:var(--muted); font-size:12px; line-height:1.6;">
+                💡 建议保存后点击 <strong>「🧭 梳理与拆解」</strong>，先用 3 分钟过一遍目标边界、干系人与卡点预判，再拆解具体步骤。
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex; flex-direction:column; min-height:260px;">
+            <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
+              <label class="field-label" style="margin:0;">初始子步骤（选填，支持多行粘贴）</label>
+              <span style="font-size:11px; color:var(--subtle);">末尾写 1.5h / 30m 自动识别时长</span>
+            </div>
+            <textarea
+              id="taskSubtasksInput"
+              class="field-textarea"
+              style="flex:1; min-height:260px; resize:none;"
+              placeholder="每行一步（也可留空，保存后在工作台用模板一键拆解）：&#10;&#10;拉齐需求与验收边界 30m&#10;收集核心业务数据 1h&#10;输出初稿并自查 1.5h"
+            ></textarea>
+          </div>
+        </div>
+
+        <div class="modal-footer">
+          <span style="font-size:12px; color:var(--subtle);">温和规划，量力而行</span>
+          <div style="display:flex; gap:10px;">
+            <button type="button" class="btn-ghost" style="padding:9px 18px; font-size:13px;" onclick="closeTaskModal()">取消</button>
+            <button type="submit" class="btn-primary" style="padding:9px 22px; font-size:13px;">保存事项</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       弹框 3：「下班平和结算」(88vw × 86vh)
+       ========================================================================= -->
+  <div id="wrapUpModal" class="modal-overlay hidden" onclick="if(event.target===this) closeWrapUpModal()">
+    <div id="wrapUpBox" class="modal-large">
+      <div class="modal-header">
+        <div>
+          <h3 style="font-size:20px; font-weight:700;">🌙 下班平和结算</h3>
+          <p style="font-size:12px; color:var(--muted); margin-top:3px;">没有刺眼的红字逾期。平和安放未完成的时间块，看见今天的每一次推进，安心收工。</p>
+        </div>
+        <div class="modal-close-group">
+          <button type="button" id="wrapUpFsBtn" class="modal-ctrl-btn" onclick="toggleFullscreen('wrapUpBox','wrapUpFsBtn')">⛶ 全屏</button>
+          <button type="button" class="modal-ctrl-btn" onclick="closeWrapUpModal()">✕</button>
+        </div>
+      </div>
+
+      <div style="flex:1; min-height:0; padding:22px 28px; background:var(--bg); display:grid; grid-template-columns:1fr 1fr; gap:20px; overflow:hidden;">
+        <!-- 左：未完成时间块 -->
+        <div style="background:#FFF; border:1px solid var(--border); border-radius:16px; padding:18px; display:flex; flex-direction:column; min-height:0;">
+          <div class="panel-header" style="flex-shrink:0;">
+            <span style="font-size:14px; font-weight:700;">🫧 今日待温和安放的时间块</span>
+            <span id="wrapPendingCount" class="badge">0 项</span>
+          </div>
+          <div id="wrapPendingList" class="scroll-y" style="flex:1; min-height:0; padding-right:4px;"></div>
+        </div>
+
+        <!-- 右：实时可编辑 Markdown 日报 -->
+        <div style="background:#FFF; border:1px solid var(--border); border-radius:16px; padding:18px; display:flex; flex-direction:column; min-height:0;">
+          <div class="panel-header" style="flex-shrink:0;">
+            <span style="font-size:14px; font-weight:700;">📝 今日工作复盘日报（Markdown 可编辑）</span>
+            <button type="button" class="btn-primary" style="padding:6px 14px; font-size:12px;" onclick="copyReport()">📋 一键复制日报</button>
+          </div>
+          <textarea
+            id="wrapReportArea"
+            class="field-textarea scroll-y"
+            style="flex:1; min-height:0; resize:none; font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:13px;"
+          ></textarea>
+        </div>
+      </div>
+
+      <div class="modal-footer">
+        <span style="font-size:12px; color:var(--muted);">🌿 今天已经很棒了，合上电脑后请安心休息。</span>
+        <button type="button" class="btn-primary" style="padding:9px 22px; font-size:13px;" onclick="closeWrapUpModal()">完成结算，安心收工</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 轻柔 Toast -->
+  <div id="toast">提示</div>
+
+  <script>
+    /* =========================================================================
+       核心状态、数据结构与 localStorage 持久化 (独立键名 calmday_v25_state)
+       ========================================================================= */
+    const STORAGE_KEY = 'calmday_v25_state';
+    const START_HOUR = 9;
+    const END_HOUR = 18;
+    const TOTAL_SLOTS = (END_HOUR - START_HOUR) * 2; // 18 个 30m 槽
+
+    const uid = (p = 'id') => `${p}_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 7)}`;
+
+    function todayISO() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function addDaysISO(n) {
+      const d = new Date();
+      d.setDate(d.getDate() + n);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    }
+
+    function nowHM() {
+      const d = new Date();
+      return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+    }
+
+    function emptyPlan() {
+      return {
+        dod: '',
+        boundary: '',
+        stakeholders: { a: '', c: '', i: '' },
+        resources: [], // { id, name, owner, ready: boolean }
+        risk: '',
+        mitigation: ''
+      };
+    }
+
+    function defaultState() {
+      const md1Id = uid('md');
+      const st2Id = uid('st');
+      return {
+        capacityLimit: 5.5,
+        inboxCollapsed: false,
+        inbox: [
+          { id: uid('inb'), text: '下午找设计同学确认新版活动页配色方案' },
+          { id: uid('inb'), text: '整理下周三客户复盘会的核心提问清单' }
+        ],
+        multiday: [
+          {
+            id: md1Id,
+            title: 'Q4 业务复盘与明年规划报告',
+            totalHours: 6,
+            loggedHours: 1.5,
+            targetDate: addDaysISO(4),
+            plan: {
+              dod: '输出一份 15 页以内含核心数据归因与明年 Q1 重点项目排期的复盘 PPT，并通过部门负责人评审。',
+              boundary: '60 分及格线：核心转化/留存数据准确、明年 3 个重点方向逻辑清晰；本次不做细分渠道长尾归因与视觉精修。',
+              stakeholders: { a: '王总监', c: '数据组小李 / 运营小周', i: '跨部门PM组' },
+              resources: [
+                { id: uid('res'), name: 'Q4 各渠道最终核对版转化数据表', owner: '数据组小李', ready: true },
+                { id: uid('res'), name: '明年 Q1 预算与人力编制上限', owner: '王总监', ready: false }
+              ],
+              risk: '若预算编制周三前未确认，明年项目排期页会卡壳。',
+              mitigation: '今天上午先发消息向王总监确认大致人力区间，先按基准版起草。'
+            },
+            subtasks: [
+              { id: uid('st'), text: '拉取各渠道 Q4 核心转化与留存数据', duration: 1, done: true, waiting: false, owner: '' },
+              { id: st2Id, text: '梳理核心增长亮点与瓶颈归因框架', duration: 1, done: false, waiting: false, owner: '' },
+              { id: uid('st'), text: '获取前置资源：明年 Q1 预算与人力编制上限（对接：王总监）', duration: 0.5, done: false, waiting: true, owner: '王总监' },
+              { id: uid('st'), text: '撰写明年 Q1 重点项目拆解与资源诉求', duration: 1.5, done: false, waiting: false, owner: '' }
+            ]
+          },
+          {
+            id: uid('md'),
+            title: '核心客户标杆案例库搭建',
+            totalHours: 4,
+            loggedHours: 0.5,
+            targetDate: addDaysISO(6),
+            plan: emptyPlan(),
+            subtasks: [
+              { id: uid('st'), text: '筛选 5 家标杆客户并整理痛点背景', duration: 1, done: false, waiting: false, owner: '' },
+              { id: uid('st'), text: '约销售负责人补充客户原话反馈', duration: 0.5, done: false, waiting: true, owner: '销售陈经理' }
+            ]
+          }
+        ],
+        singleBacklog: [
+          {
+            id: uid('sg'),
+            title: '回复供应商合同修订意见邮件',
+            duration: 0.5,
+            plan: emptyPlan(),
+            subtasks: [
+              { id: uid('st'), text: '核对法务标注的第 4 条违约条款', duration: 0.5, done: false, waiting: false, owner: '' }
+            ]
+          },
+          {
+            id: uid('sg'),
+            title: '准备周五团队双周同步会演示材料',
+            duration: 1,
+            plan: emptyPlan(),
+            subtasks: []
+          }
+        ],
+        timeline: [
+          {
+            id: uid('tl'),
+            title: '梳理核心增长亮点与瓶颈归因框架',
+            parentLabel: 'Q4 业务复盘与明年规划报告',
+            startSlot: 1, // 09:30
+            durationSlots: 2, // 1h
+            done: false,
+            sourceType: 'multiday',
+            parentId: md1Id,
+            subtaskId: st2Id
+          },
+          {
+            id: uid('tl'),
+            title: '产品需求评审会（核心版本）',
+            parentLabel: '',
+            startSlot: 10, // 14:00
+            durationSlots: 2,
+            done: false,
+            sourceType: 'single',
+            parentId: null,
+            subtaskId: null
+          }
+        ],
+        focus: [
+          { id: uid('fc'), text: '推进 Q4 复盘报告归因框架初稿', done: false },
+          { id: uid('fc'), text: '完成核心版本产品需求评审并确认排期', done: false }
+        ],
+        doneList: [
+          { id: uid('dn'), text: '晨会同步本周关键里程碑', duration: 0.5, time: '09:20', isUnplanned: false },
+          { id: uid('dn'), text: '临时帮同事排查数据看板权限问题', duration: 0.5, time: '10:35', isUnplanned: true }
+        ]
+      };
+    }
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.timeline)) return parsed;
+        }
+      } catch (e) { console.warn('Load state failed', e); }
+      return defaultState();
+    }
+
+    let state = loadState();
+    function saveState() {
+      try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
+    /* =========================================================================
+       UI 临时交互状态
+       ========================================================================= */
+    const expandedIds = new Set();
+    const quickDurMap = {};
+    let wbTarget = null;       // { parentType, parentId, stage: 1 | 2 }
+    let editingWbTitle = false;
+    let editingSt = null;      // { parentType, parentId, subtaskId }
+    let dragData = null;
+    let resizeState = null;
+
+    /* =========================================================================
+       工具函数
+       ========================================================================= */
+    function esc(s) {
+      return String(s || '')
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    function fmtDur(h) {
+      const n = Number(h) || 0.5;
+      return n < 1 ? `${Math.round(n * 60)}m` : `${Number(n.toFixed(1))}h`;
+    }
+
+    function slotToStr(slot) {
+      const mins = START_HOUR * 60 + slot * 30;
+      return `${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`;
+    }
+
+    function daysLeft(iso) {
+      if (!iso) return null;
+      const a = new Date(todayISO() + 'T00:00:00');
+      const b = new Date(iso + 'T00:00:00');
+      return Math.round((b - a) / 86400000);
+    }
+
+    function showToast(msg) {
+      const el = document.getElementById('toast');
+      el.textContent = msg;
+      el.classList.add('show');
+      clearTimeout(showToast._t);
+      showToast._t = setTimeout(() => el.classList.remove('show'), 2200);
+    }
+
+    function getParent(type, id) {
+      const arr = type === 'multiday' ? state.multiday : state.singleBacklog;
+      return arr.find(x => x.id === id) || null;
+    }
+
+    function ensurePlan(task) {
+      if (!task.plan) task.plan = emptyPlan();
+      if (!task.plan.stakeholders) task.plan.stakeholders = { a: '', c: '', i: '' };
+      if (!Array.isArray(task.plan.resources)) task.plan.resources = [];
+      return task.plan;
+    }
+
+    // 计算事前梳理完整度 (0~3 项)
+    function calcPlanScore(task) {
+      const p = ensurePlan(task);
+      let score = 0;
+      if ((p.dod && p.dod.trim()) || (p.boundary && p.boundary.trim())) score++;
+      const s = p.stakeholders;
+      if ((s.a && s.a.trim()) || (s.c && s.c.trim()) || (s.i && s.i.trim()) || p.resources.length > 0) score++;
+      if ((p.risk && p.risk.trim()) || (p.mitigation && p.mitigation.trim())) score++;
+      return score;
+    }
+
+    function parseSubtaskLine(raw, fallbackH = 0.5) {
+      let line = String(raw || '').trim().replace(/^([-*•·]|\d+[.)、])\s*/, '').trim();
+      if (!line) return null;
+      let duration = fallbackH;
+      const hm = line.match(/\s+(\d+(?:\.\d+)?)\s*(?:h|小时)$/i);
+      const mm = line.match(/\s+(\d+)\s*(?:m|min|分钟)$/i);
+      if (hm) {
+        const v = parseFloat(hm[1]);
+        if (v >= 0.5 && v <= 8) duration = Math.round(v * 2) / 2;
+        line = line.slice(0, hm.index).trim();
+      } else if (mm) {
+        const m = parseInt(mm[1], 10);
+        if (m >= 15 && m <= 480) duration = Math.max(0.5, Math.round((m / 60) * 2) / 2);
+        line = line.slice(0, mm.index).trim();
+      }
+      if (!line) return null;
+      const atMatch = line.match(/@([^\s，,。]+)/);
+      return {
+        id: uid('st'),
+        text: line,
+        duration,
+        done: false,
+        waiting: false,
+        owner: atMatch ? atMatch[1] : ''
+      };
+    }
+
+    function findFreeSlot(durSlots) {
+      for (let s = 0; s <= TOTAL_SLOTS - durSlots; s++) {
+        const clash = state.timeline.some(b => s < (b.startSlot + b.durationSlots) && (s + durSlots) > b.startSlot);
+        if (!clash) return s;
+      }
+      return Math.max(0, TOTAL_SLOTS - durSlots);
+    }
+
+    function toggleFullscreen(boxId, btnId) {
+      const box = document.getElementById(boxId);
+      const btn = document.getElementById(btnId);
+      if (!box) return;
+      const isFs = box.classList.toggle('modal-fullscreen');
+      if (btn) btn.textContent = isFs ? '🗗 还原' : '⛶ 全屏';
+    }
+
+    /* =========================================================================
+       1. 极速收集箱
+       ========================================================================= */
+    document.getElementById('quickInboxForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const inp = document.getElementById('quickInboxInput');
+      const v = inp.value.trim();
+      if (!v) return;
+      state.inbox.unshift({ id: uid('inb'), text: v });
+      state.inboxCollapsed = false;
+      inp.value = '';
+      saveState();
+      renderInbox();
+      showToast('已收入收集箱，大脑可以放松了 🌿');
+    });
+
+    function toggleInboxCollapse() {
+      state.inboxCollapsed = !state.inboxCollapsed;
+      saveState();
+      renderInbox();
+    }
+
+    function inboxAction(id, type) {
+      const idx = state.inbox.findIndex(x => x.id === id);
+      if (idx === -1) return;
+      const [item] = state.inbox.splice(idx, 1);
+      if (type === 'today') {
+        const slot = findFreeSlot(1);
+        state.timeline.push({
+          id: uid('tl'), title: item.text, parentLabel: '',
+          startSlot: slot, durationSlots: 1, done: false,
+          sourceType: 'inbox', parentId: null, subtaskId: null
+        });
+        showToast(`已排入今日 ${slotToStr(slot)}`);
+      } else if (type === 'single') {
+        state.singleBacklog.unshift({ id: uid('sg'), title: item.text, duration: 1, plan: emptyPlan(), subtasks: [] });
+        showToast('已转入单日任务池');
+      } else if (type === 'multiday') {
+        const proj = { id: uid('md'), title: item.text, totalHours: 4, loggedHours: 0, targetDate: addDaysISO(5), plan: emptyPlan(), subtasks: [] };
+        state.multiday.unshift(proj);
+        saveState();
+        renderAll();
+        openWorkbench('multiday', proj.id, 1);
+        showToast('已转为跨天事项，先来做 3 分钟事前梳理');
+        return;
+      }
+      saveState();
+      renderAll();
+    }
+
+    function renderInbox() {
+      document.getElementById('inboxCount').textContent = state.inbox.length;
+      document.getElementById('inboxArrow').textContent = state.inboxCollapsed ? '▸' : '▾';
+      const body = document.getElementById('inboxBody');
+      if (state.inboxCollapsed) { body.innerHTML = ''; return; }
+      if (state.inbox.length === 0) {
+        body.innerHTML = `<div class="empty-hint">收集箱已清空 ✨ 按 / 随时记录灵感</div>`;
+        return;
+      }
+      body.innerHTML = state.inbox.map(i => `
+        <div class="inbox-item">
+          <span class="truncate" style="flex:1; font-size:12px;" title="${esc(i.text)}">${esc(i.text)}</span>
+          <div class="inbox-actions">
+            <button class="chip-btn chip-btn-sage" onclick="inboxAction('${i.id}','today')">排今日</button>
+            <button class="chip-btn" onclick="inboxAction('${i.id}','single')">单日</button>
+            <button class="chip-btn" onclick="inboxAction('${i.id}','multiday')">跨天</button>
+            <button class="chip-btn" onclick="inboxAction('${i.id}','del')" title="删除">✕</button>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    /* =========================================================================
+       2. 跨天持续事项 & 单日任务池
+       ========================================================================= */
+    function toggleExpand(id) {
+      if (expandedIds.has(id)) expandedIds.delete(id);
+      else expandedIds.add(id);
+      renderMultiday();
+      renderSingle();
+    }
+
+    function renderInlineSubtasks(parentType, task) {
+      const sts = task.subtasks || [];
+      if (sts.length === 0) {
+        return `<div class="inline-subtasks"><div class="empty-hint">暂无步骤，点击「🧭 梳理与拆解」快速规划</div></div>`;
+      }
+      return `
+        <div class="inline-subtasks">
+          ${sts.map(st => `
+            <div class="inline-st-row ${st.done ? 'done' : ''}" draggable="true" ondragstart="onSubtaskDrag(event,'${parentType}','${task.id}','${st.id}')">
+              <span class="drag-grip" title="拖入时间轴">⋮⋮</span>
+              <input type="checkbox" ${st.done ? 'checked' : ''} onchange="toggleSubtask('${parentType}','${task.id}','${st.id}')" style="accent-color:var(--sage);" />
+              <span class="st-text truncate" style="flex:1;" title="${esc(st.text)}">${esc(st.text)}</span>
+              ${st.waiting && !st.done ? `<span class="wait-tag">⏳等对方</span>` : ''}
+              <span style="font-size:10px; color:var(--subtle); flex-shrink:0;">${fmtDur(st.duration)}</span>
+              ${!st.done ? `<button class="chip-btn chip-btn-sage" onclick="scheduleSubtask('${parentType}','${task.id}','${st.id}')">排今日</button>` : ''}
+            </div>
+          `).join('')}
+        </div>
+      `;
+    }
+
+    function renderMultiday() {
+      document.getElementById('multiCount').textContent = state.multiday.length;
+      const box = document.getElementById('multiList');
+      if (state.multiday.length === 0) {
+        box.innerHTML = `<div class="empty-hint">暂无跨天事项，点击「+ 新建跨天」</div>`;
+        return;
+      }
+      box.innerHTML = state.multiday.map(p => {
+        const sts = p.subtasks || [];
+        const doneN = sts.filter(s => s.done).length;
+        const nextSt = sts.find(s => !s.done && !s.waiting) || sts.find(s => !s.done);
+        const pct = Math.min(100, Math.round(((p.loggedHours || 0) / Math.max(0.5, p.totalHours || 1)) * 100));
+        const planned = calcPlanScore(p) > 0;
+        const dLeft = daysLeft(p.targetDate);
+        const isExp = expandedIds.has(p.id);
+        return `
+          <div class="task-card" draggable="true" ondragstart="onCardDrag(event,'multiday','${p.id}')">
+            <div class="task-card-top">
+              <div class="task-card-title">${esc(p.title)}</div>
+              <span class="status-pill ${planned ? 'status-planned' : 'status-unplanned'}" style="cursor:pointer;" onclick="openWorkbench('multiday','${p.id}',1)" title="点击进入事前梳理">
+                🧭 ${planned ? '已梳理' : '待梳理'}
+              </span>
+            </div>
+            <div class="progress-row">
+              <span>已投 <strong style="color:var(--teal);">${Number(p.loggedHours || 0).toFixed(1).replace(/\.0$/,'')}h</strong>/${p.totalHours}h</span>
+              <div class="progress-track"><div class="progress-fill" style="width:${pct}%"></div></div>
+              <span>${p.targetDate ? `${p.targetDate.slice(5)}${dLeft !== null ? `(${dLeft >= 0 ? `剩${dLeft}天` : `过${Math.abs(dLeft)}天`})` : ''}` : `${pct}%`}</span>
+            </div>
+            ${nextSt ? `
+              <div class="next-action-bar">
+                <span class="next-tag">下一步</span>
+                <span class="truncate" style="flex:1; color:var(--ink);">${esc(nextSt.text)}</span>
+              </div>
+            ` : ''}
+            <div class="task-card-footer">
+              <div class="btn-group">
+                <button class="plan-entry-btn" onclick="openWorkbench('multiday','${p.id}', ${planned ? 2 : 1})">🧭 梳理与拆解</button>
+                <button class="chip-btn" onclick="toggleExpand('${p.id}')">${isExp ? '收起' : `${doneN}/${sts.length}步`}</button>
+                <button class="chip-btn" onclick="openTaskModal('multiday','${p.id}')">编辑</button>
+              </div>
+              <div class="btn-group">
+                <button class="mini-btn mini-btn-teal" onclick="scheduleMultiday('${p.id}')">+ 排今日</button>
+                <button class="chip-btn" onclick="deleteTask('multiday','${p.id}')" title="删除">✕</button>
+              </div>
+            </div>
+            ${isExp ? renderInlineSubtasks('multiday', p) : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderSingle() {
+      document.getElementById('singleCount').textContent = state.singleBacklog.length;
+      const box = document.getElementById('singleList');
+      if (state.singleBacklog.length === 0) {
+        box.innerHTML = `<div class="empty-hint">单日任务池为空</div>`;
+        return;
+      }
+      box.innerHTML = state.singleBacklog.map(s => {
+        const sts = s.subtasks || [];
+        const doneN = sts.filter(x => x.done).length;
+        const planned = calcPlanScore(s) > 0;
+        const isExp = expandedIds.has(s.id);
+        return `
+          <div class="task-card" draggable="true" ondragstart="onCardDrag(event,'single','${s.id}')">
+            <div class="task-card-top">
+              <div class="task-card-title" style="font-weight:600;">${esc(s.title)}</div>
+              <span class="badge">${fmtDur(s.duration)}</span>
+            </div>
+            <div class="task-card-footer" style="margin-top:7px;">
+              <div class="btn-group">
+                <button class="plan-entry-btn" onclick="openWorkbench('single','${s.id}', ${planned ? 2 : 1})">🧭 梳理与拆解</button>
+                <button class="chip-btn" onclick="toggleExpand('${s.id}')">${isExp ? '收起' : `${doneN}/${sts.length}步`}</button>
+              </div>
+              <div class="btn-group">
+                <button class="mini-btn" onclick="scheduleSingle('${s.id}')">+ 排今日</button>
+                <button class="chip-btn" onclick="deleteTask('single','${s.id}')" title="删除">✕</button>
+              </div>
+            </div>
+            ${isExp ? renderInlineSubtasks('single', s) : ''}
+          </div>
+        `;
+      }).join('');
+    }
+
+    function deleteTask(type, id) {
+      if (type === 'multiday') state.multiday = state.multiday.filter(x => x.id !== id);
+      else state.singleBacklog = state.singleBacklog.filter(x => x.id !== id);
+      saveState();
+      renderAll();
+    }
+
+    /* =========================================================================
+       3. 中栏：时间轴与防焦虑容量条
+       ========================================================================= */
+    function changeCapacityLimit(v) {
+      state.capacityLimit = parseFloat(v);
+      saveState();
+      renderCapacity();
+    }
+
+    function renderCapacity() {
+      const used = state.timeline.reduce((sum, b) => sum + b.durationSlots * 0.5, 0);
+      const limit = state.capacityLimit || 5.5;
+      const over = used > limit;
+      const pct = Math.min(100, Math.round((used / limit) * 100));
+      const buf = Math.max(0, limit - used);
+
+      document.getElementById('capUsed').textContent = `${Number(used.toFixed(1))}h`;
+      document.getElementById('capLimitSelect').value = String(limit);
+      const bufEl = document.getElementById('capBuffer');
+      bufEl.textContent = over ? '· 缓冲已用尽' : `· 缓冲 ${Number(buf.toFixed(1))}h`;
+      bufEl.style.color = over ? '#9E6337' : 'var(--sage)';
+
+      const fill = document.getElementById('capBarFill');
+      fill.style.width = `${pct}%`;
+      fill.classList.toggle('over', over);
+      document.getElementById('capWarn').classList.toggle('hidden', !over);
+    }
+
+    function buildTimelineGrid() {
+      const hoursEl = document.getElementById('timelineHours');
+      let hHtml = '';
+      for (let h = START_HOUR; h <= END_HOUR; h++) {
+        const top = ((h - START_HOUR) / (END_HOUR - START_HOUR)) * 100;
+        const tf = h === END_HOUR ? 'translateY(-100%)' : (h === START_HOUR ? 'translateY(0)' : 'translateY(-50%)');
+        hHtml += `<div style="position:absolute; right:7px; top:${top}%; transform:${tf};">${String(h).padStart(2, '0')}:00</div>`;
+      }
+      hoursEl.innerHTML = hHtml;
+
+      const slotsEl = document.getElementById('timelineSlots');
+      let sHtml = '';
+      for (let s = 0; s < TOTAL_SLOTS; s++) {
+        sHtml += `<div class="time-slot ${s % 2 === 0 ? 'hour-start' : ''}" ondragover="onSlotOver(event)" ondragleave="onSlotLeave(event)" ondrop="onSlotDrop(event,${s})"></div>`;
+      }
+      slotsEl.innerHTML = sHtml;
+    }
+
+    function onCardDrag(e, type, id) {
+      const task = getParent(type, id);
+      if (!task) return;
+      if (type === 'multiday') {
+        const nextSt = (task.subtasks || []).find(s => !s.done && !s.waiting) || (task.subtasks || []).find(s => !s.done);
+        dragData = nextSt
+          ? { kind: 'subtask', parentType: 'multiday', parentId: task.id, subtaskId: nextSt.id, title: nextSt.text, parentLabel: task.title, durSlots: Math.max(1, Math.round((nextSt.duration || 0.5) * 2)) }
+          : { kind: 'multiday', parentType: 'multiday', parentId: task.id, subtaskId: null, title: `推进：${task.title}`, parentLabel: task.title, durSlots: 2 };
+      } else {
+        dragData = { kind: 'single', parentType: 'single', parentId: task.id, subtaskId: null, title: task.title, parentLabel: '', durSlots: Math.max(1, Math.round((task.duration || 1) * 2)) };
+      }
+      e.dataTransfer.effectAllowed = 'move';
+    }
+
+    function onSubtaskDrag(e, parentType, parentId, subtaskId) {
+      e.stopPropagation();
+      const p = getParent(parentType, parentId);
+      const st = p && (p.subtasks || []).find(x => x.id === subtaskId);
+      if (!st) return;
+      dragData = {
+        kind: 'subtask', parentType, parentId, subtaskId,
+        title: st.text, parentLabel: p.title,
+        durSlots: Math.max(1, Math.round((st.duration || 0.5) * 2))
+      };
+      e.dataTransfer.effectAllowed = 'move';
+    }
+
+    function onBlockDrag(e, blockId) {
+      if (resizeState) { e.preventDefault(); return; }
+      dragData = { kind: 'move-block', blockId };
+      e.dataTransfer.effectAllowed = 'move';
+    }
+
+    function onSlotOver(e) { e.preventDefault(); e.currentTarget.classList.add('drop-active'); }
+    function onSlotLeave(e) { e.currentTarget.classList.remove('drop-active'); }
+
+    function onSlotDrop(e, slotIdx) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('drop-active');
+      if (!dragData) return;
+      if (dragData.kind === 'move-block') {
+        const b = state.timeline.find(x => x.id === dragData.blockId);
+        if (b) b.startSlot = Math.max(0, Math.min(TOTAL_SLOTS - b.durationSlots, slotIdx));
+      } else {
+        const dur = dragData.durSlots || 2;
+        const start = Math.max(0, Math.min(TOTAL_SLOTS - dur, slotIdx));
+        state.timeline.push({
+          id: uid('tl'), title: dragData.title, parentLabel: dragData.parentLabel || '',
+          startSlot: start, durationSlots: dur, done: false,
+          sourceType: dragData.parentType || 'single',
+          parentId: dragData.parentId || null, subtaskId: dragData.subtaskId || null
+        });
+      }
+      dragData = null;
+      saveState();
+      renderAll();
+    }
+
+    function startResize(e, blockId) {
+      e.stopPropagation();
+      e.preventDefault();
+      const b = state.timeline.find(x => x.id === blockId);
+      if (!b) return;
+      resizeState = { blockId, startY: e.clientY, origSlots: b.durationSlots };
+      document.addEventListener('mousemove', onResizeMove);
+      document.addEventListener('mouseup', onResizeEnd);
+    }
+
+    function onResizeMove(e) {
+      if (!resizeState) return;
+      const canvasH = document.getElementById('timelineCanvas').getBoundingClientRect().height;
+      const slotH = canvasH / TOTAL_SLOTS;
+      const delta = Math.round((e.clientY - resizeState.startY) / slotH);
+      const b = state.timeline.find(x => x.id === resizeState.blockId);
+      if (!b) return;
+      const next = Math.max(1, Math.min(TOTAL_SLOTS - b.startSlot, resizeState.origSlots + delta));
+      if (next !== b.durationSlots) {
+        b.durationSlots = next;
+        renderTimelineBlocks();
+        renderCapacity();
+      }
+    }
+
+    function onResizeEnd() {
+      if (resizeState) { resizeState = null; saveState(); }
+      document.removeEventListener('mousemove', onResizeMove);
+      document.removeEventListener('mouseup', onResizeEnd);
+    }
+
+    function scheduleSubtask(parentType, parentId, subtaskId) {
+      const p = getParent(parentType, parentId);
+      const st = p && (p.subtasks || []).find(x => x.id === subtaskId);
+      if (!st) return;
+      const dur = Math.max(1, Math.round((st.duration || 0.5) * 2));
+      const slot = findFreeSlot(dur);
+      state.timeline.push({
+        id: uid('tl'), title: st.text, parentLabel: p.title,
+        startSlot: slot, durationSlots: dur, done: false,
+        sourceType: parentType, parentId: p.id, subtaskId: st.id
+      });
+      saveState();
+      renderAll();
+      showToast(`已排入今日 ${slotToStr(slot)}`);
+    }
+
+    function scheduleMultiday(id) {
+      const p = getParent('multiday', id);
+      if (!p) return;
+      const nextSt = (p.subtasks || []).find(s => !s.done && !s.waiting) || (p.subtasks || []).find(s => !s.done);
+      if (nextSt) { scheduleSubtask('multiday', p.id, nextSt.id); return; }
+      const slot = findFreeSlot(2);
+      state.timeline.push({
+        id: uid('tl'), title: `推进：${p.title}`, parentLabel: p.title,
+        startSlot: slot, durationSlots: 2, done: false,
+        sourceType: 'multiday', parentId: p.id, subtaskId: null
+      });
+      saveState();
+      renderAll();
+      showToast(`已排入今日 ${slotToStr(slot)} (1h)`);
+    }
+
+    function scheduleSingle(id) {
+      const s = getParent('single', id);
+      if (!s) return;
+      const dur = Math.max(1, Math.round((s.duration || 1) * 2));
+      const slot = findFreeSlot(dur);
+      state.timeline.push({
+        id: uid('tl'), title: s.title, parentLabel: '',
+        startSlot: slot, durationSlots: dur, done: false,
+        sourceType: 'single', parentId: s.id, subtaskId: null
+      });
+      saveState();
+      renderAll();
+      showToast(`已排入今日 ${slotToStr(slot)}`);
+    }
+
+    function toggleBlockDone(blockId) {
+      const b = state.timeline.find(x => x.id === blockId);
+      if (!b) return;
+      b.done = !b.done;
+      const hrs = b.durationSlots * 0.5;
+      if (b.parentId) {
+        const p = getParent(b.sourceType, b.parentId);
+        if (p) {
+          if (b.subtaskId) {
+            const st = (p.subtasks || []).find(x => x.id === b.subtaskId);
+            if (st) { st.done = b.done; if (b.done) st.waiting = false; }
+          }
+          if (b.sourceType === 'multiday') {
+            p.loggedHours = Math.max(0, Number(((p.loggedHours || 0) + (b.done ? hrs : -hrs)).toFixed(1)));
+          }
+        }
+      }
+      if (b.done) {
+        state.doneList.unshift({
+          id: uid('dn'),
+          text: b.parentLabel ? `${b.title} · ${b.parentLabel}` : b.title,
+          duration: hrs, time: nowHM(), isUnplanned: false
+        });
+        showToast('已完成并记入完成清单 🌿');
+      }
+      saveState();
+      renderAll();
+    }
+
+    function removeBlock(blockId) {
+      state.timeline = state.timeline.filter(x => x.id !== blockId);
+      saveState();
+      renderAll();
+      showToast('已移出时间轴');
+    }
+
+    function renderTimelineBlocks() {
+      const layer = document.getElementById('timelineBlocks');
+      layer.innerHTML = state.timeline.map(b => {
+        const top = (b.startSlot / TOTAL_SLOTS) * 100;
+        const height = (b.durationSlots / TOTAL_SLOTS) * 100;
+        const range = `${slotToStr(b.startSlot)}–${slotToStr(b.startSlot + b.durationSlots)}`;
+        const compact = b.durationSlots <= 1;
+        return `
+          <div
+            class="tl-block ${b.sourceType === 'multiday' ? 'is-multi' : ''} ${b.done ? 'is-done' : ''}"
+            style="top:${top}%; height:${height}%;"
+            draggable="true"
+            ondragstart="onBlockDrag(event,'${b.id}')"
+          >
+            <div class="tl-block-top">
+              <div class="tl-block-left">
+                <input type="checkbox" ${b.done ? 'checked' : ''} onchange="toggleBlockDone('${b.id}')" style="accent-color:var(--sage); flex-shrink:0;" />
+                <span class="tl-block-title" title="${esc(b.title)}">${esc(b.title)}</span>
+              </div>
+              <div class="tl-block-meta">
+                <span>${range}</span>
+                <button onclick="removeBlock('${b.id}')" style="color:var(--subtle); font-size:11px;" title="移出时间轴">✕</button>
+              </div>
+            </div>
+            ${(!compact && b.parentLabel) ? `<div class="tl-block-parent">🏔️ ${esc(b.parentLabel)}</div>` : ''}
+            <div class="resize-handle" onmousedown="startResize(event,'${b.id}')" title="上下拖拽调整时长"></div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    /* =========================================================================
+       4. 右栏：核心焦点 + 完成清单 + 等待他人跟进
+       ========================================================================= */
+    document.getElementById('quickFocusForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const inp = document.getElementById('quickFocusInput');
+      const v = inp.value.trim();
+      if (!v) return;
+      if (state.focus.length >= 3) { showToast('每日焦点最多锁定 3 件，保持专注 🌿'); return; }
+      state.focus.push({ id: uid('fc'), text: v, done: false });
+      inp.value = '';
+      saveState();
+      renderFocus();
+    });
+
+    function toggleFocus(id) {
+      const f = state.focus.find(x => x.id === id);
+      if (!f) return;
+      f.done = !f.done;
+      if (f.done) state.doneList.unshift({ id: uid('dn'), text: `⭐ ${f.text}`, duration: 0.5, time: nowHM(), isUnplanned: false });
+      saveState();
+      renderFocus();
+      renderDone();
+    }
+
+    function deleteFocus(id) {
+      state.focus = state.focus.filter(x => x.id !== id);
+      saveState();
+      renderFocus();
+    }
+
+    function renderFocus() {
+      document.getElementById('focusCount').textContent = `${state.focus.length}/3`;
+      const el = document.getElementById('focusList');
+      if (state.focus.length === 0) {
+        el.innerHTML = `<div class="empty-hint">锁定今天最重要的 1~3 件事</div>`;
+        return;
+      }
+      el.innerHTML = state.focus.map(f => `
+        <div class="focus-item">
+          <label style="display:flex; align-items:center; gap:7px; min-width:0; flex:1; cursor:pointer;">
+            <input type="checkbox" ${f.done ? 'checked' : ''} onchange="toggleFocus('${f.id}')" style="accent-color:var(--sage);" />
+            <span class="truncate" style="${f.done ? 'text-decoration:line-through; color:var(--subtle);' : ''}">${esc(f.text)}</span>
+          </label>
+          <button onclick="deleteFocus('${f.id}')" style="color:var(--subtle); font-size:11px;">✕</button>
+        </div>
+      `).join('');
+    }
+
+    document.getElementById('quickDoneForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const inp = document.getElementById('quickDoneInput');
+      const v = inp.value.trim();
+      if (!v) return;
+      state.doneList.unshift({ id: uid('dn'), text: v, duration: 0.5, time: nowHM(), isUnplanned: true });
+      inp.value = '';
+      saveState();
+      renderDone();
+      showToast('已记入今日完成清单 ✨');
+    });
+
+    function deleteDone(id) {
+      state.doneList = state.doneList.filter(x => x.id !== id);
+      saveState();
+      renderDone();
+    }
+
+    function renderDone() {
+      document.getElementById('doneCount').textContent = state.doneList.length;
+      const total = state.doneList.reduce((s, d) => s + (Number(d.duration) || 0), 0);
+      document.getElementById('doneHours').textContent = `累计 ${Number(total.toFixed(1))}h`;
+      const el = document.getElementById('doneList');
+      if (state.doneList.length === 0) {
+        el.innerHTML = `<div class="empty-hint">每完成一件事都会留在这里</div>`;
+        return;
+      }
+      el.innerHTML = state.doneList.map(d => `
+        <div class="done-item">
+          <div style="min-width:0; flex:1;">
+            <div style="word-break:break-word;">${esc(d.text)}</div>
+            <div style="font-size:10px; color:var(--subtle); margin-top:2px;">
+              ${d.time || ''} · ${fmtDur(d.duration)} ${d.isUnplanned ? '· <span style="color:var(--sage-dark);">计划外</span>' : ''}
+            </div>
+          </div>
+          <button onclick="deleteDone('${d.id}')" style="color:var(--subtle); font-size:11px;">✕</button>
+        </div>
+      `).join('');
+    }
+
+    // 聚合所有「等待他人跟进」事项（子步骤 waiting=true + 事前梳理中 ready=false 的资源）
+    function collectWaitingItems() {
+      const list = [];
+      const scan = (arr, parentType) => {
+        arr.forEach(task => {
+          (task.subtasks || []).forEach(st => {
+            if (!st.done && st.waiting) {
+              list.push({ kind: 'subtask', parentType, parentId: task.id, itemId: st.id, text: st.text, owner: st.owner || '待确认', source: task.title });
+            }
+          });
+          const p = ensurePlan(task);
+          p.resources.forEach(r => {
+            if (!r.ready) {
+              list.push({ kind: 'resource', parentType, parentId: task.id, itemId: r.id, text: `前置资源：${r.name}`, owner: r.owner || '待确认', source: task.title });
+            }
+          });
+        });
+      };
+      scan(state.multiday, 'multiday');
+      scan(state.singleBacklog, 'single');
+      return list;
+    }
+
+    function resolveWaiting(kind, parentType, parentId, itemId) {
+      const task = getParent(parentType, parentId);
+      if (!task) return;
+      if (kind === 'subtask') {
+        const st = (task.subtasks || []).find(x => x.id === itemId);
+        if (st) {
+          st.done = true;
+          st.waiting = false;
+          state.doneList.unshift({ id: uid('dn'), text: `已收到：${st.text}`, duration: st.duration || 0.5, time: nowHM(), isUnplanned: false });
+        }
+      } else if (kind === 'resource') {
+        const r = ensurePlan(task).resources.find(x => x.id === itemId);
+        if (r) r.ready = true;
+      }
+      saveState();
+      renderAll();
+      showToast('已标记为收到/完成 ✨');
+    }
+
+    function renderWaiting() {
+      const items = collectWaitingItems();
+      document.getElementById('waitCount').textContent = items.length;
+      const el = document.getElementById('waitingList');
+      if (items.length === 0) {
+        el.innerHTML = `<div class="empty-hint">暂无等待他人回复的事项</div>`;
+        return;
+      }
+      el.innerHTML = items.map(w => `
+        <div class="wait-item">
+          <div style="min-width:0; flex:1;">
+            <div style="font-weight:600; color:var(--ink); word-break:break-word;">${esc(w.text)}</div>
+            <div style="font-size:10.5px; color:var(--muted); margin-top:2px;">
+              👤 ${esc(w.owner)} · 来源：${esc(w.source)}
+            </div>
+          </div>
+          <button class="chip-btn chip-btn-sage" style="flex-shrink:0;" onclick="resolveWaiting('${w.kind}','${w.parentType}','${w.parentId}','${w.itemId}')">已收到</button>
+        </div>
+      `).join('');
+    }
+
+    /* =========================================================================
+       5. v2.5 重磅升级：大尺寸「🧭 事前梳理与拆解工作台」(94vw × 90vh)
+       ========================================================================= */
+    function openWorkbench(parentType, parentId, stage = 1) {
+      wbTarget = { parentType, parentId, stage };
+      editingWbTitle = false;
+      renderWorkbench();
+      document.getElementById('workbenchModal').classList.remove('hidden');
+    }
+
+    function closeWorkbench() {
+      wbTarget = null;
+      editingWbTitle = false;
+      editingSt = null;
+      document.getElementById('workbenchModal').classList.add('hidden');
+    }
+
+    function switchWbStage(stage) {
+      if (!wbTarget) return;
+      wbTarget.stage = stage;
+      renderWorkbench();
+    }
+
+    function startEditWbTitle() {
+      editingWbTitle = true;
+      renderWorkbench();
+      setTimeout(() => {
+        const el = document.getElementById('wbTitleInput');
+        if (el) { el.focus(); el.select(); }
+      }, 10);
+    }
+
+    function commitWbTitle(val) {
+      if (!wbTarget || !editingWbTitle) return;
+      const t = getParent(wbTarget.parentType, wbTarget.parentId);
+      if (t && val.trim()) t.title = val.trim();
+      editingWbTitle = false;
+      saveState();
+      renderAll();
+    }
+
+    // 阶段 ① 字段实时保存
+    function updatePlanField(field, val) {
+      if (!wbTarget) return;
+      const t = getParent(wbTarget.parentType, wbTarget.parentId);
+      if (!t) return;
+      const p = ensurePlan(t);
+      if (field.startsWith('sh_')) {
+        p.stakeholders[field.slice(3)] = val;
+      } else {
+        p[field] = val;
+      }
+      saveState();
+      // 更新底部完整度数字和左栏卡片徽章（不重绘整个表单防止丢焦点）
+      const scoreEl = document.getElementById('wbScoreText');
+      if (scoreEl) scoreEl.textContent = `已完成 ${calcPlanScore(t)}/3 项事前梳理`;
+      renderMultiday();
+      renderSingle();
+    }
+
+    function addPlanResource() {
+      if (!wbTarget) return;
+      const nameEl = document.getElementById('resNameInput');
+      const ownerEl = document.getElementById('resOwnerInput');
+      const name = (nameEl && nameEl.value.trim()) || '';
+      if (!name) return;
+      const t = getParent(wbTarget.parentType, wbTarget.parentId);
+      if (!t) return;
+      ensurePlan(t).resources.push({
+        id: uid('res'),
+        name,
+        owner: (ownerEl && ownerEl.value.trim()) || '',
+        ready: false
+      });
+      saveState();
+      renderAll();
+      setTimeout(() => {
+        const el = document.getElementById('resNameInput');
+        if (el) el.focus();
+      }, 10);
+    }
+
+    function togglePlanResource(resId) {
+      if (!wbTarget) return;
+      const t = getParent(wbTarget.parentType, wbTarget.parentId);
+      if (!t) return;
+      const r = ensurePlan(t).resources.find(x => x.id === resId);
+      if (r) r.ready = !r.ready;
+      saveState();
+      renderAll();
+    }
+
+    function deletePlanResource(resId) {
+      if (!wbTarget) return;
+      const t = getParent(wbTarget.parentType, wbTarget.parentId);
+      if (!t) return;
+      const p = ensurePlan(t);
+      p.resources = p.resources.filter(x => x.id !== resId);
+      saveState();
+      renderAll();
+    }
+
+    // 一键同步前置动作并进入阶段 ②
+    function syncPreActionsAndGoStage2() {
+      if (!wbTarget) return;
+      const t = getParent(wbTarget.parentType, wbTarget.parentId);
+      if (!t) return;
+      const p = ensurePlan(t);
+      t.subtasks = t.subtasks || [];
+      let added = 0;
+
+      // 1. 待获取资源 -> ⏳ 等对方 前置子步骤（去重）
+      p.resources.filter(r => !r.ready).forEach(r => {
+        const label = `获取前置资源：${r.name}${r.owner ? `（对接：${r.owner}）` : ''}`;
+        const exists = t.subtasks.some(s => s.text.includes(r.name));
+        if (!exists) {
+          t.subtasks.unshift({
+            id: uid('st'), text: label, duration: 0.5,
+            done: false, waiting: true, owner: r.owner || ''
+          });
+          added++;
+        }
+      });
+
+      // 2. 提前应对动作 -> 前置子步骤（去重）
+      if (p.mitigation && p.mitigation.trim()) {
+        const mitText = `风险预防：${p.mitigation.trim()}`;
+        const exists = t.subtasks.some(s => s.text.includes(p.mitigation.trim()));
+        if (!exists) {
+          t.subtasks.unshift({
+            id: uid('st'), text: mitText, duration: 0.5,
+            done: false, waiting: false, owner: ''
+          });
+          added++;
+        }
+      }
+
+      wbTarget.stage = 2;
+      saveState();
+      renderAll();
+      showToast(added > 0 ? `已自动同步 ${added} 条前置动作进入拆解 ✨` : '已进入拆解与排期阶段');
+    }
+
+    // 阶段 ②：4 种拆解方法论模板
+    const TEMPLATES = {
+      mvp: [
+        { text: 'V0.1 搭骨架出大纲（只写核心结论与结构）', duration: 0.5 },
+        { text: 'V0.5 填充核心内容与关键数据（不管排版）', duration: 1.5 },
+        { text: 'V1.0 润色排版、查错与最终交付', duration: 1 }
+      ],
+      standard: [
+        { text: '拉齐需求边界与验收标准', duration: 0.5 },
+        { text: '收集所需数据、参考资料与素材', duration: 1 },
+        { text: '集中精力产出完整初稿', duration: 2 },
+        { text: '组织评审收集意见并修订优化', duration: 1 },
+        { text: '正式交付并完成资料归档', duration: 0.5 }
+      ],
+      milestone: [
+        { text: '起点对齐：确认目标、干系人与前置资源', duration: 0.5 },
+        { text: '核心模块集中攻坚（产出主体成果）', duration: 2 },
+        { text: '预留缓冲自查、查漏补缺与兜底修改', duration: 1 },
+        { text: '最终验收与正式交付', duration: 0.5 }
+      ],
+      gtd: [
+        { text: '用 15 分钟做一个零阻力物理动作打开局面', duration: 0.5 }
+      ]
+    };
+
+    function applyTemplate(key) {
+      if (!wbTarget) return;
+      const t = getParent(wbTarget.parentType, wbTarget.parentId);
+      if (!t || !TEMPLATES[key]) return;
+      t.subtasks = t.subtasks || [];
+      TEMPLATES[key].forEach(item => {
+        t.subtasks.push({
+          id: uid('st'), text: item.text, duration: item.duration,
+          done: false, waiting: false, owner: ''
+        });
+      });
+      saveState();
+      renderAll();
+      showToast('已套用拆解框架，可按需修改每一项 ✨');
+    }
+
+    // 子步骤操作（勾选 / 切换时长 / 切换等待 / 原地编辑 / 排序 / 删除 / 连加 / 多行粘贴）
+    function toggleSubtask(parentType, parentId, stId) {
+      const p = getParent(parentType, parentId);
+      const st = p && (p.subtasks || []).find(x => x.id === stId);
+      if (!st) return;
+      st.done = !st.done;
+      if (st.done) st.waiting = false;
+      if (parentType === 'multiday') {
+        const d = Number(st.duration) || 0.5;
+        p.loggedHours = Math.max(0, Number(((p.loggedHours || 0) + (st.done ? d : -d)).toFixed(1)));
+      }
+      if (st.done) {
+        state.doneList.unshift({ id: uid('dn'), text: `${st.text} · ${p.title}`, duration: st.duration || 0.5, time: nowHM(), isUnplanned: false });
+      }
+      state.timeline.forEach(b => { if (b.parentId === parentId && b.subtaskId === stId) b.done = st.done; });
+      saveState();
+      renderAll();
+    }
+
+    function cycleStDur(parentType, parentId, stId) {
+      const p = getParent(parentType, parentId);
+      const st = p && (p.subtasks || []).find(x => x.id === stId);
+      if (!st) return;
+      const steps = [0.5, 1, 1.5, 2];
+      st.duration = steps[(steps.indexOf(Number(st.duration)) + 1) % steps.length];
+      saveState();
+      renderAll();
+    }
+
+    function toggleStWaiting(parentType, parentId, stId) {
+      const p = getParent(parentType, parentId);
+      const st = p && (p.subtasks || []).find(x => x.id === stId);
+      if (!st) return;
+      st.waiting = !st.waiting;
+      saveState();
+      renderAll();
+      showToast(st.waiting ? '已标记为「⏳ 等对方」，自动同步至右侧跟进清单' : '已取消等待标记');
+    }
+
+    function deleteSt(parentType, parentId, stId) {
+      const p = getParent(parentType, parentId);
+      if (!p) return;
+      p.subtasks = (p.subtasks || []).filter(x => x.id !== stId);
+      saveState();
+      renderAll();
+    }
+
+    function startEditSt(parentType, parentId, stId) {
+      editingSt = { parentType, parentId, stId };
+      renderWorkbench();
+      setTimeout(() => {
+        const el = document.getElementById(`stEdit_${stId}`);
+        if (el) { el.focus(); el.select(); }
+      }, 10);
+    }
+
+    function commitEditSt(parentType, parentId, stId, val) {
+      if (!editingSt) return;
+      const p = getParent(parentType, parentId);
+      const st = p && (p.subtasks || []).find(x => x.id === stId);
+      if (st && val.trim()) st.text = val.trim();
+      editingSt = null;
+      saveState();
+      renderAll();
+    }
+
+    function onStDropReorder(e, targetStId) {
+      e.preventDefault();
+      e.currentTarget.classList.remove('drag-over');
+      if (!dragData || dragData.kind !== 'subtask' || !wbTarget) return;
+      if (dragData.parentId !== wbTarget.parentId || dragData.subtaskId === targetStId) return;
+      const p = getParent(wbTarget.parentType, wbTarget.parentId);
+      if (!p || !p.subtasks) return;
+      const from = p.subtasks.findIndex(x => x.id === dragData.subtaskId);
+      const to = p.subtasks.findIndex(x => x.id === targetStId);
+      if (from === -1 || to === -1) return;
+      const [moved] = p.subtasks.splice(from, 1);
+      p.subtasks.splice(to, 0, moved);
+      dragData = null;
+      saveState();
+      renderAll();
+    }
+
+    function cycleQuickDur(parentId) {
+      const steps = [0.5, 1, 1.5, 2];
+      const cur = quickDurMap[parentId] || 0.5;
+      quickDurMap[parentId] = steps[(steps.indexOf(cur) + 1) % steps.length];
+      renderWorkbench();
+    }
+
+    function submitWbSubtask() {
+      if (!wbTarget) return;
+      const inp = document.getElementById('wbStInput');
+      if (!inp || !inp.value.trim()) return;
+      const p = getParent(wbTarget.parentType, wbTarget.parentId);
+      if (!p) return;
+      const parsed = parseSubtaskLine(inp.value, quickDurMap[p.id] || 0.5);
+      if (parsed) {
+        p.subtasks = p.subtasks || [];
+        p.subtasks.push(parsed);
+        saveState();
+        renderAll();
+        setTimeout(() => {
+          const next = document.getElementById('wbStInput');
+          if (next) next.focus();
+        }, 10);
+      }
+    }
+
+    function handleWbPaste(e) {
+      const text = (e.clipboardData || window.clipboardData).getData('text');
+      if (!text || !text.includes('\n') || !wbTarget) return;
+      e.preventDefault();
+      const p = getParent(wbTarget.parentType, wbTarget.parentId);
+      if (!p) return;
+      p.subtasks = p.subtasks || [];
+      let n = 0;
+      text.split(/\r?\n/).forEach(line => {
+        const parsed = parseSubtaskLine(line, quickDurMap[p.id] || 0.5);
+        if (parsed) { p.subtasks.push(parsed); n++; }
+      });
+      if (n > 0) {
+        saveState();
+        renderAll();
+        showToast(`已批量拆解 ${n} 个子步骤 ✨`);
+      }
+    }
+
+    function renderWorkbench() {
+      if (!wbTarget) return;
+      const { parentType, parentId, stage } = wbTarget;
+      const task = getParent(parentType, parentId);
+      if (!task) { closeWorkbench(); return; }
+      const p = ensurePlan(task);
+      const isMulti = parentType === 'multiday';
+      const isFs = document.getElementById('workbenchBox').classList.contains('modal-fullscreen');
+      const score = calcPlanScore(task);
+
+      // 渲染顶部栏
+      document.getElementById('wbHeader').innerHTML = `
+        <div style="flex:1; min-width:0;">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <span class="badge ${isMulti ? 'badge-teal' : 'badge-sage'}">${isMulti ? '🏔️ 跨天持续事项' : '📋 单日任务'}</span>
+            ${editingWbTitle ? `
+              <input id="wbTitleInput" class="field-input" style="font-size:20px; font-weight:700; padding:4px 10px; max-width:520px;"
+                value="${esc(task.title)}"
+                onkeydown="if(event.key==='Enter'){event.preventDefault();commitWbTitle(this.value);}else if(event.key==='Escape'){event.stopPropagation();editingWbTitle=false;renderWorkbench();}"
+                onblur="commitWbTitle(this.value)" />
+            ` : `
+              <h2 onclick="startEditWbTitle()" title="点击原地编辑标题" style="font-size:22px; font-weight:700; cursor:text; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(task.title)}</h2>
+            `}
+          </div>
+          <div style="font-size:12px; color:var(--muted); margin-top:4px;">
+            ${isMulti ? `预计总工时 ${task.totalHours}h · 已投入 ${Number(task.loggedHours || 0).toFixed(1).replace(/\.0$/,'')}h${task.targetDate ? ` · 目标 ${task.targetDate}` : ''}` : `预计时长 ${fmtDur(task.duration)}`}
+          </div>
+        </div>
+
+        <div class="stepper">
+          <button type="button" class="step-tab ${stage === 1 ? 'active' : ''}" onclick="switchWbStage(1)">① 事前梳理（先想清楚）</button>
+          <button type="button" class="step-tab ${stage === 2 ? 'active' : ''}" onclick="switchWbStage(2)">② 拆解与排期（动手落地）</button>
+        </div>
+
+        <div class="modal-close-group">
+          <button type="button" id="wbFsBtn" class="modal-ctrl-btn" onclick="toggleFullscreen('workbenchBox','wbFsBtn')">${isFs ? '🗗 还原' : '⛶ 全屏'}</button>
+          <button type="button" class="modal-ctrl-btn" onclick="closeWorkbench()">✕</button>
+        </div>
+      `;
+
+      const body = document.getElementById('wbBody');
+
+      if (stage === 1) {
+        // 阶段 ①：事前梳理（三卡片方法论引导）
+        const resHtml = p.resources.map(r => `
+          <div class="res-row">
+            <div style="display:flex; align-items:center; gap:8px; min-width:0; flex:1;">
+              <button type="button" class="status-pill ${r.ready ? 'status-planned' : 'status-unplanned'}" style="cursor:pointer;" onclick="togglePlanResource('${r.id}')">
+                ${r.ready ? '✅ 已就绪' : '⏳ 待获取'}
+              </button>
+              <span style="font-weight:500; ${r.ready ? 'color:var(--muted);' : 'color:var(--ink);'}">${esc(r.name)}</span>
+              ${r.owner ? `<span style="font-size:12px; color:var(--muted);">👤 ${esc(r.owner)}</span>` : ''}
+            </div>
+            <button type="button" class="chip-btn" onclick="deletePlanResource('${r.id}')">✕</button>
+          </div>
+        `).join('');
+
+        body.innerHTML = `
+          <div class="stage1-body scroll-y">
+            <!-- 卡片 1 · 目标与边界 -->
+            <div class="guide-card">
+              <div class="guide-card-head">
+                <div class="guide-card-title">🎯 卡片 1 · 目标与边界 (Why &amp; DoD)</div>
+                <span class="badge badge-sage">防完美主义内耗</span>
+              </div>
+              <div class="guide-card-desc">先定义做到什么程度算完成，划清不做边界，避免陷入无休止的细节打磨。</div>
+              <div class="field-grid-2">
+                <div>
+                  <label class="field-label">交付物与验收标准（做到什么样算 100% 交付？）</label>
+                  <textarea class="field-textarea" oninput="updatePlanField('dod', this.value)" placeholder="例如：输出 15 页以内含核心数据归因的复盘 PPT，并通过部门负责人评审">${esc(p.dod)}</textarea>
+                </div>
+                <div>
+                  <label class="field-label">60分及格线 / 本次不做边界（哪些可以先不做？）</label>
+                  <textarea class="field-textarea" oninput="updatePlanField('boundary', this.value)" placeholder="例如：核心数据与明年 3 个方向逻辑清晰即可；本次不做长尾渠道细分与视觉精修">${esc(p.boundary)}</textarea>
+                </div>
+              </div>
+            </div>
+
+            <!-- 卡片 2 · 人与资源盘点 -->
+            <div class="guide-card">
+              <div class="guide-card-head">
+                <div class="guide-card-title">🤝 卡片 2 · 人与资源盘点 (RACI &amp; IPO 输入)</div>
+                <span class="badge badge-teal">防开工后缺弹药</span>
+              </div>
+              <div class="guide-card-desc">开工前检查弹药库：谁拍板？谁配合？缺什么资料、权限或工具？</div>
+              <div class="field-grid-3">
+                <div>
+                  <label class="field-label">拍板 / 验收人 (A)</label>
+                  <input class="field-input" value="${esc(p.stakeholders.a)}" oninput="updatePlanField('sh_a', this.value)" placeholder="例如：王总监" />
+                </div>
+                <div>
+                  <label class="field-label">关键协作者 (C)</label>
+                  <input class="field-input" value="${esc(p.stakeholders.c)}" oninput="updatePlanField('sh_c', this.value)" placeholder="例如：数据组小李、设计小陈" />
+                </div>
+                <div>
+                  <label class="field-label">需知会人 (I)</label>
+                  <input class="field-input" value="${esc(p.stakeholders.i)}" oninput="updatePlanField('sh_i', this.value)" placeholder="例如：跨部门项目组" />
+                </div>
+              </div>
+
+              <div style="margin-top:16px;">
+                <label class="field-label">前置资源 / 条件清单（数据、权限、审批、素材等）</label>
+                <div class="res-list">
+                  ${resHtml || `<div class="empty-hint">暂无前置资源记录，下方输入回车即可连续添加</div>`}
+                </div>
+                <div class="res-add-bar">
+                  <input id="resNameInput" class="field-input" style="flex:2;" placeholder="+ 输入所需资源或前置条件（回车添加）" onkeydown="if(event.key==='Enter'){event.preventDefault();addPlanResource();}" />
+                  <input id="resOwnerInput" class="field-input" style="flex:1;" placeholder="对接人（选填）" onkeydown="if(event.key==='Enter'){event.preventDefault();addPlanResource();}" />
+                  <button type="button" class="btn-primary" style="padding:0 18px; font-size:13px;" onclick="addPlanResource()">+ 添加资源</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- 卡片 3 · 事前验尸与卡点预判 -->
+            <div class="guide-card">
+              <div class="guide-card-head">
+                <div class="guide-card-title">🛡️ 卡片 3 · 事前验尸与卡点预判 (Pre-mortem)</div>
+                <span class="badge badge-terra">提前消解焦虑</span>
+              </div>
+              <div class="guide-card-desc">假设这件事最后延期或卡壳，最可能卡在哪里？提前定一个预防动作。</div>
+              <div class="field-grid-2">
+                <div>
+                  <label class="field-label">最大潜在卡点 / 依赖风险</label>
+                  <input class="field-input" value="${esc(p.risk)}" oninput="updatePlanField('risk', this.value)" placeholder="例如：若预算周三前未确认，排期页会卡壳" />
+                </div>
+                <div>
+                  <label class="field-label">提前应对动作</label>
+                  <input class="field-input" value="${esc(p.mitigation)}" oninput="updatePlanField('mitigation', this.value)" placeholder="例如：今天上午先找王总监确认大致人力区间" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="modal-footer">
+            <span id="wbScoreText" style="font-size:13px; font-weight:600; color:var(--sage-dark);">已完成 ${score}/3 项事前梳理</span>
+            <div style="display:flex; gap:10px;">
+              <button type="button" class="btn-ghost" style="padding:10px 18px; font-size:13px;" onclick="switchWbStage(2)">跳过，直接拆解 →</button>
+              <button type="button" class="btn-primary" style="padding:10px 22px; font-size:13.5px;" onclick="syncPreActionsAndGoStage2()">✨ 同步前置动作并进入拆解 →</button>
+            </div>
+          </div>
+        `;
+      } else {
+        // 阶段 ②：左右分栏（34% 事前梳理蓝图卡 + 66% 方法论拆解与子步骤）
+        const pendingRes = p.resources.filter(r => !r.ready);
+        const sts = task.subtasks || [];
+        const qDur = quickDurMap[task.id] || 0.5;
+
+        const stRows = sts.map(st => {
+          const isEd = editingSt && editingSt.parentId === task.id && editingSt.stId === st.id;
+          return `
+            <div class="st-big-row ${st.done ? 'done' : ''}"
+              draggable="true"
+              ondragstart="onSubtaskDrag(event,'${parentType}','${task.id}','${st.id}')"
+              ondragover="event.preventDefault(); this.classList.add('drag-over');"
+              ondragleave="this.classList.remove('drag-over');"
+              ondrop="onStDropReorder(event,'${st.id}')"
+            >
+              <span class="drag-grip" style="font-size:16px;" title="拖拽排序">⋮⋮</span>
+              <input type="checkbox" ${st.done ? 'checked' : ''} onchange="toggleSubtask('${parentType}','${task.id}','${st.id}')" style="width:18px; height:18px; accent-color:var(--sage); flex-shrink:0;" />
+              ${isEd ? `
+                <input id="stEdit_${st.id}" class="field-input" style="flex:1; padding:6px 10px; font-size:15px;" value="${esc(st.text)}"
+                  onkeydown="if(event.key==='Enter'){event.preventDefault();commitEditSt('${parentType}','${task.id}','${st.id}',this.value);}else if(event.key==='Escape'){event.stopPropagation();editingSt=null;renderWorkbench();}"
+                  onblur="commitEditSt('${parentType}','${task.id}','${st.id}',this.value)" />
+              ` : `
+                <span class="st-big-text" onclick="startEditSt('${parentType}','${task.id}','${st.id}')" title="点击原地编辑" style="flex:1; min-width:0; word-break:break-word; cursor:text;">${esc(st.text)}</span>
+              `}
+              <button type="button" class="chip-btn" style="padding:5px 9px; font-size:12px;" onclick="cycleStDur('${parentType}','${task.id}','${st.id}')" title="点击切换时长">${fmtDur(st.duration)}</button>
+              ${!st.done ? `
+                <button type="button" class="chip-btn" style="padding:5px 9px; font-size:12px; ${st.waiting ? 'background:var(--terra-light); border-color:var(--terra); color:#9E6337; font-weight:600;' : ''}" onclick="toggleStWaiting('${parentType}','${task.id}','${st.id}')">
+                  ${st.waiting ? '⏳ 等对方' : '等对方'}
+                </button>
+                <button type="button" class="mini-btn" style="padding:6px 11px; font-size:12px;" onclick="scheduleSubtask('${parentType}','${task.id}','${st.id}')">+ 排今日</button>
+              ` : `<span style="font-size:12px; color:var(--sage); font-weight:600;">已完成</span>`}
+              <button type="button" class="chip-btn" style="padding:5px 8px;" onclick="deleteSt('${parentType}','${task.id}','${st.id}')">✕</button>
+            </div>
+          `;
+        }).join('');
+
+        body.innerHTML = `
+          <div class="stage2-body">
+            <!-- 左 34%：事前梳理蓝图卡 -->
+            <aside class="blueprint-col scroll-y">
+              <div style="display:flex; align-items:center; justify-content:space-between;">
+                <span style="font-size:14px; font-weight:700; color:var(--ink);">🧭 事前梳理蓝图</span>
+                <span class="badge badge-sage">${score}/3 项</span>
+              </div>
+
+              <div class="bp-section">
+                <div class="bp-label">🎯 交付标准 (DoD)</div>
+                <div class="${p.dod ? 'bp-val' : 'bp-empty'}">${p.dod ? esc(p.dod) : '尚未填写交付标准'}</div>
+              </div>
+
+              <div class="bp-section">
+                <div class="bp-label">✂️ 及格线与不做边界</div>
+                <div class="${p.boundary ? 'bp-val' : 'bp-empty'}">${p.boundary ? esc(p.boundary) : '尚未划定不做边界'}</div>
+              </div>
+
+              <div class="bp-section">
+                <div class="bp-label">🤝 RACI 干系人</div>
+                <div class="bp-val" style="font-size:12.5px;">
+                  <div><strong>拍板(A)：</strong>${esc(p.stakeholders.a) || '—'}</div>
+                  <div><strong>协作(C)：</strong>${esc(p.stakeholders.c) || '—'}</div>
+                  <div><strong>知会(I)：</strong>${esc(p.stakeholders.i) || '—'}</div>
+                </div>
+              </div>
+
+              <div class="bp-section">
+                <div class="bp-label">📦 待获取资源 (${pendingRes.length})</div>
+                ${pendingRes.length > 0
+                  ? pendingRes.map(r => `<div style="font-size:12.5px; margin-top:4px; color:#9E6337;">⏳ ${esc(r.name)}${r.owner ? `（${esc(r.owner)}）` : ''}</div>`).join('')
+                  : `<div class="bp-empty">所有资源均已就绪或未填</div>`}
+              </div>
+
+              <div class="bp-section">
+                <div class="bp-label">🛡️ 卡点与应对预案</div>
+                <div class="${(p.risk || p.mitigation) ? 'bp-val' : 'bp-empty'}">
+                  ${p.risk ? `风险：${esc(p.risk)}\n` : ''}${p.mitigation ? `预案：${esc(p.mitigation)}` : (!p.risk ? '暂无风险预判' : '')}
+                </div>
+              </div>
+
+              <button type="button" class="btn-ghost" style="padding:9px; font-size:12.5px; margin-top:auto;" onclick="switchWbStage(1)">← 返回修改梳理</button>
+            </aside>
+
+            <!-- 右 66%：方法论拆解与子步骤 -->
+            <div class="breakdown-col">
+              <div class="template-bar">
+                <span style="font-size:12px; font-weight:700; color:var(--muted);">拆解方法论模板：</span>
+                <button type="button" class="tpl-btn" onclick="applyTemplate('mvp')">🚀 MVP 三步迭代法</button>
+                <button type="button" class="tpl-btn" onclick="applyTemplate('standard')">📐 标准交付五阶段</button>
+                <button type="button" class="tpl-btn" onclick="applyTemplate('milestone')">🎯 倒推里程碑法</button>
+                <button type="button" class="tpl-btn" onclick="applyTemplate('gtd')">🌱 GTD 最小启动步</button>
+              </div>
+
+              <div class="st-list-wrap scroll-y">
+                ${stRows || `<div class="empty-hint" style="padding:36px; font-size:14px;">还没有拆解步骤，可点击上方模板一键生成，或在下方回车连加 ✨</div>`}
+              </div>
+
+              <div class="st-footer-bar">
+                <div class="st-hero-input-row">
+                  <input id="wbStInput" class="st-hero-input" type="text"
+                    placeholder="+ 输入具体下一步行动，回车连加（如：找@小王要历史数据 30m，或直接粘贴多行清单）"
+                    onkeydown="if(event.key==='Enter'){event.preventDefault();submitWbSubtask();}"
+                    onpaste="handleWbPaste(event)" />
+                  <button type="button" class="btn-ghost" style="height:52px; padding:0 15px; font-size:13px;" onclick="cycleQuickDur('${task.id}')" title="切换默认时长">${fmtDur(qDur)}</button>
+                  <button type="button" class="btn-primary" style="height:52px; padding:0 22px; font-size:14px;" onclick="submitWbSubtask()">+ 添加步骤</button>
+                </div>
+                <div style="margin-top:8px; display:flex; justify-content:space-between; align-items:center; font-size:11.5px; color:var(--subtle);">
+                  <span>💡 点击标题原地编辑 · 拖拽 ⋮⋮ 排序 · 标记「等对方」将自动出现在主界面右侧跟进清单</span>
+                  <button type="button" class="btn-ghost" style="padding:6px 14px; font-size:12px;" onclick="closeWorkbench()">完成拆解</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        `;
+      }
+    }
+
+    /* =========================================================================
+       6. 弹框 2：新建 / 编辑任务
+       ========================================================================= */
+    let modalTaskType = 'single';
+
+    function setTaskType(type) {
+      modalTaskType = type;
+      const bs = document.getElementById('btnTypeSingle');
+      const bm = document.getElementById('btnTypeMulti');
+      const sf = document.getElementById('singleOnlyFields');
+      const mf = document.getElementById('multiOnlyFields');
+      if (type === 'multiday') {
+        bm.style.background = '#FFF'; bm.style.color = 'var(--teal)';
+        bs.style.background = 'transparent'; bs.style.color = 'var(--muted)';
+        sf.classList.add('hidden'); mf.classList.remove('hidden');
+      } else {
+        bs.style.background = '#FFF'; bs.style.color = 'var(--sage-dark)';
+        bm.style.background = 'transparent'; bm.style.color = 'var(--muted)';
+        mf.classList.add('hidden'); sf.classList.remove('hidden');
+      }
+    }
+
+    function openTaskModal(type = 'single', editId = '') {
+      document.getElementById('taskEditId').value = editId;
+      document.getElementById('taskEditOriginType').value = editId ? type : '';
+      setTaskType(type);
+
+      if (editId) {
+        const item = getParent(type, editId);
+        if (!item) return;
+        document.getElementById('taskModalTitle').textContent = type === 'multiday' ? '编辑跨天持续事项' : '编辑单日任务';
+        document.getElementById('taskTitleInput').value = item.title || '';
+        if (type === 'multiday') {
+          document.getElementById('multiHoursInput').value = item.totalHours || 6;
+          document.getElementById('multiDateInput').value = item.targetDate || '';
+        } else {
+          document.getElementById('singleDurInput').value = String(item.duration || 1);
+        }
+        document.getElementById('taskPinFocus').checked = false;
+        document.getElementById('taskSubtasksInput').value = (item.subtasks || []).map(s => `${s.text} ${fmtDur(s.duration)}`).join('\n');
+      } else {
+        document.getElementById('taskModalTitle').textContent = type === 'multiday' ? '新建跨天持续事项' : '新建单日任务';
+        document.getElementById('taskTitleInput').value = '';
+        document.getElementById('singleDurInput').value = '1';
+        document.getElementById('taskPinFocus').checked = false;
+        document.getElementById('multiHoursInput').value = '6';
+        document.getElementById('multiDateInput').value = addDaysISO(5);
+        document.getElementById('taskSubtasksInput').value = '';
+      }
+      document.getElementById('taskModal').classList.remove('hidden');
+      setTimeout(() => document.getElementById('taskTitleInput').focus(), 30);
+    }
+
+    function closeTaskModal() {
+      document.getElementById('taskModal').classList.add('hidden');
+    }
+
+    document.getElementById('taskForm').addEventListener('submit', e => {
+      e.preventDefault();
+      const title = document.getElementById('taskTitleInput').value.trim();
+      if (!title) return;
+      const editId = document.getElementById('taskEditId').value;
+      const originType = document.getElementById('taskEditOriginType').value;
+      const rawSt = document.getElementById('taskSubtasksInput').value.trim();
+      const parsedSt = rawSt ? rawSt.split(/\r?\n/).map(l => parseSubtaskLine(l, 0.5)).filter(Boolean) : [];
+
+      if (editId) {
+        const ex = getParent(originType || modalTaskType, editId);
+        if (ex) {
+          ex.title = title;
+          if (modalTaskType === 'multiday') {
+            ex.totalHours = Math.max(0.5, parseFloat(document.getElementById('multiHoursInput').value) || 6);
+            ex.targetDate = document.getElementById('multiDateInput').value || '';
+          } else {
+            ex.duration = parseFloat(document.getElementById('singleDurInput').value) || 1;
+          }
+          if (parsedSt.length > 0) ex.subtasks = parsedSt;
+        }
+      } else {
+        if (modalTaskType === 'multiday') {
+          state.multiday.unshift({
+            id: uid('md'), title,
+            totalHours: Math.max(0.5, parseFloat(document.getElementById('multiHoursInput').value) || 6),
+            loggedHours: 0,
+            targetDate: document.getElementById('multiDateInput').value || '',
+            plan: emptyPlan(),
+            subtasks: parsedSt
+          });
+        } else {
+          state.singleBacklog.unshift({
+            id: uid('sg'), title,
+            duration: parseFloat(document.getElementById('singleDurInput').value) || 1,
+            plan: emptyPlan(),
+            subtasks: parsedSt
+          });
+          if (document.getElementById('taskPinFocus').checked && state.focus.length < 3) {
+            state.focus.push({ id: uid('fc'), text: title, done: false });
+          }
+        }
+      }
+      saveState();
+      renderAll();
+      closeTaskModal();
+      showToast(editId ? '事项已更新' : '新事项已保存 ✨');
+    });
+
+    /* =========================================================================
+       7. 弹框 3：下班平和结算
+       ========================================================================= */
+    function openWrapUpModal() {
+      renderWrapUp();
+      document.getElementById('wrapUpModal').classList.remove('hidden');
+    }
+
+    function closeWrapUpModal() {
+      document.getElementById('wrapUpModal').classList.add('hidden');
+    }
+
+    function wrapAction(blockId, act) {
+      const idx = state.timeline.findIndex(x => x.id === blockId);
+      if (idx === -1) return;
+      const [b] = state.timeline.splice(idx, 1);
+      if (act === 'tomorrow') {
+        state.singleBacklog.unshift({
+          id: uid('sg'),
+          title: b.title.startsWith('[明日顺延]') ? b.title : `[明日顺延] ${b.title}`,
+          duration: b.durationSlots * 0.5, plan: emptyPlan(), subtasks: []
+        });
+        showToast('已温和顺延到明天');
+      } else if (act === 'pool') {
+        if (b.sourceType !== 'multiday') {
+          state.singleBacklog.unshift({ id: uid('sg'), title: b.title, duration: b.durationSlots * 0.5, plan: emptyPlan(), subtasks: [] });
+        }
+        showToast('已退回任务池');
+      } else {
+        showToast('已放下这件事，给自己减负 🌿');
+      }
+      saveState();
+      renderAll();
+      renderWrapUp();
+    }
+
+    function buildMarkdownReport() {
+      const totalH = state.doneList.reduce((s, d) => s + (Number(d.duration) || 0), 0);
+      const doneLines = state.doneList.length
+        ? state.doneList.map(d => `- [x] ${d.text}（${fmtDur(d.duration)}）`).join('\n')
+        : '- 今日以沟通与思考梳理为主，已完成整理收尾。';
+      const multiLines = state.multiday.length
+        ? state.multiday.map(p => {
+            const pct = Math.min(100, Math.round(((p.loggedHours || 0) / Math.max(0.5, p.totalHours || 1)) * 100));
+            return `- **${p.title}**：累计投入 ${Number(p.loggedHours || 0).toFixed(1).replace(/\.0$/,'')}h / ${p.totalHours}h（${pct}%）`;
+          }).join('\n')
+        : '- 暂无进行中的跨天事项';
+      const waitItems = collectWaitingItems();
+      const waitLines = waitItems.length
+        ? waitItems.map(w => `- [ ] ${w.text}（对接：${w.owner}）`).join('\n')
+        : '- 暂无等待他人跟进事项';
+
+      return `# 每日工作复盘 · ${todayISO()}\n\n## ✅ 今日完成清单（累计 ${Number(totalH.toFixed(1))}h）\n${doneLines}\n\n## 🏔️ 跨天持续事项进度\n${multiLines}\n\n## ⏳ 等待他人跟进\n${waitLines}\n\n## 🌱 明日温和启动\n- 优先推进核心焦点，保留 20% 弹性缓冲时间。`;
+    }
+
+    function renderWrapUp() {
+      const pending = state.timeline.filter(b => !b.done);
+      document.getElementById('wrapPendingCount').textContent = `${pending.length} 项`;
+      const el = document.getElementById('wrapPendingList');
+      if (pending.length === 0) {
+        el.innerHTML = `<div class="empty-hint" style="padding:36px; background:var(--sage-light); color:var(--sage-dark); border-color:var(--sage-border);">🎉 今日时间轴已全部安放妥当，没有任何悬而未决的负担！</div>`;
+      } else {
+        el.innerHTML = pending.map(b => `
+          <div style="padding:12px 14px; border-radius:12px; background:var(--bg); border:1px solid var(--border); margin-bottom:10px;">
+            <div style="font-weight:600; font-size:13.5px;">${esc(b.title)}</div>
+            <div style="font-size:11.5px; color:var(--muted); margin:3px 0 10px;">${slotToStr(b.startSlot)}–${slotToStr(b.startSlot + b.durationSlots)} · ${fmtDur(b.durationSlots * 0.5)}</div>
+            <div style="display:flex; gap:7px; flex-wrap:wrap;">
+              <button class="mini-btn" onclick="wrapAction('${b.id}','tomorrow')">☀️ 顺延明天</button>
+              <button class="chip-btn" style="padding:5px 10px; font-size:11.5px;" onclick="wrapAction('${b.id}','pool')">📋 退回任务池</button>
+              <button class="chip-btn" style="padding:5px 10px; font-size:11.5px;" onclick="wrapAction('${b.id}','cancel')">🍃 取消无需做</button>
+            </div>
+          </div>
+        `).join('');
+      }
+      document.getElementById('wrapReportArea').value = buildMarkdownReport();
+    }
+
+    function copyReport() {
+      const ta = document.getElementById('wrapReportArea');
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('已复制今日 Markdown 复盘日报 📋');
+      } catch (e) {
+        showToast('请手动全选复制');
+      }
+    }
+
+    /* =========================================================================
+       8. JSON 导入导出与全局快捷键
+       ========================================================================= */
+    function exportJSON() {
+      const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `calmday-v25-backup-${todayISO()}.json`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已导出本地 JSON 备份');
+    }
+
+    function importJSON(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = ev => {
+        try {
+          const parsed = JSON.parse(ev.target.result);
+          if (parsed && Array.isArray(parsed.timeline)) {
+            state = parsed;
+            saveState();
+            renderAll();
+            showToast('备份导入成功 ✨');
+          } else { showToast('文件格式不匹配'); }
+        } catch { showToast('解析 JSON 失败'); }
+      };
+      reader.readAsText(file);
+      e.target.value = '';
+    }
+
+    document.addEventListener('keydown', e => {
+      if (e.key === 'Escape') {
+        if (!document.getElementById('workbenchModal').classList.contains('hidden')) closeWorkbench();
+        else if (!document.getElementById('taskModal').classList.contains('hidden')) closeTaskModal();
+        else if (!document.getElementById('wrapUpModal').classList.contains('hidden')) closeWrapUpModal();
+        return;
+      }
+      const tag = document.activeElement && document.activeElement.tagName;
+      const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+      if (((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') || (e.key === '/' && !typing)) {
+        e.preventDefault();
+        const inp = document.getElementById('quickInboxInput');
+        inp.focus();
+        inp.select();
+      }
+    });
+
+    function renderAll() {
+      renderInbox();
+      renderMultiday();
+      renderSingle();
+      renderTimelineBlocks();
+      renderCapacity();
+      renderFocus();
+      renderDone();
+      renderWaiting();
+      if (wbTarget) renderWorkbench();
+    }
+
+    // 初始化启动
+    (function init() {
+      const d = new Date();
+      const wk = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+      document.getElementById('todayDateLabel').textContent =
+        `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · ${wk[d.getDay()]}`;
+      buildTimelineGrid();
+      renderAll();
+    })();
+  </script>
+</body>
+</html>
