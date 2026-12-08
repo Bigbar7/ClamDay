@@ -1154,6 +1154,73 @@
       flex-shrink: 0;
     }
 
+    /* =========================================================================
+       历史记录弹框布局
+       ========================================================================= */
+    .history-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      overflow: hidden;
+      background: var(--bg);
+    }
+    .history-sidebar {
+      width: 31%;
+      min-width: 240px;
+      height: 100%;
+      background: #F4F6F3;
+      border-right: 1px solid var(--border);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .history-day-item {
+      width: 100%;
+      text-align: left;
+      padding: 11px 13px;
+      border-radius: 12px;
+      background: #FFFFFF;
+      border: 1px solid var(--border);
+      margin-bottom: 8px;
+      transition: all 0.15s;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+    .history-day-item:last-child { margin-bottom: 0; }
+    .history-day-item:hover { border-color: var(--sage); }
+    .history-day-item.active {
+      background: var(--sage-light);
+      border-color: var(--sage);
+      box-shadow: var(--shadow-sm);
+    }
+    .history-detail {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      padding: 20px 26px;
+      display: flex;
+      flex-direction: column;
+      gap: 16px;
+      background: #FFFFFF;
+    }
+    .history-section {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 16px;
+    }
+    .history-section-title {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--ink);
+      margin-bottom: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
     /* Toast */
     #toast {
       position: fixed;
@@ -1207,6 +1274,11 @@
     </form>
 
     <div class="topbar-actions">
+      <button type="button" class="btn-ghost topbar-btn" onclick="openHistoryModal()" title="查看过往每日完成归档">
+        <span>📜</span>
+        <span>历史记录</span>
+        <span id="historyCountBadge" class="badge hidden">0</span>
+      </button>
       <button type="button" class="btn-ghost topbar-btn" onclick="exportJSON()" title="导出 JSON 备份">导出</button>
       <button type="button" class="btn-ghost topbar-btn" onclick="document.getElementById('importFile').click()" title="导入 JSON 备份">导入</button>
       <input id="importFile" type="file" accept="application/json" class="hidden" onchange="importJSON(event)" />
@@ -1490,8 +1562,34 @@
       </div>
 
       <div class="modal-footer">
-        <span style="font-size:12px; color:var(--muted);">🌿 今天已经很棒了，合上电脑后请安心休息。</span>
+        <span style="font-size:12px; color:var(--muted);">🌿 今天已经很棒了，合上电脑后请安心休息；明日打开时会自动归档今日完成记录至「📜 历史记录」。</span>
         <button type="button" class="btn-primary" style="padding:9px 22px; font-size:13px;" onclick="closeWrapUpModal()">完成结算，安心收工</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- =========================================================================
+       弹框 4：「📜 历史记录归档」(88vw × 86vh)
+       ========================================================================= -->
+  <div id="historyModal" class="modal-overlay hidden" onclick="if(event.target===this) closeHistoryModal()">
+    <div id="historyBox" class="modal-large">
+      <div class="modal-header">
+        <div>
+          <h3 style="font-size:20px; font-weight:700;">📜 每日完成历史归档</h3>
+          <p style="font-size:12px; color:var(--muted); margin-top:3px;">跨天后自动保存过往每日的完成清单、核心焦点与已完成时间块，让今天始终清爽开局。</p>
+        </div>
+        <div class="modal-close-group">
+          <button type="button" id="historyFsBtn" class="modal-ctrl-btn" onclick="toggleFullscreen('historyBox','historyFsBtn')">⛶ 全屏</button>
+          <button type="button" class="modal-ctrl-btn" onclick="closeHistoryModal()">✕</button>
+        </div>
+      </div>
+
+      <div class="history-body">
+        <aside class="history-sidebar">
+          <input id="historySearchInput" class="quick-input" style="height:36px; background:#FFF; flex:none;" type="text" placeholder="🔍 搜索历史日期或完成事项..." oninput="renderHistoryModal()" />
+          <div id="historyDayList" class="scroll-y" style="flex:1; min-height:0; padding-right:2px;"></div>
+        </aside>
+        <div id="historyDetail" class="history-detail scroll-y"></div>
       </div>
     </div>
   </div>
@@ -1541,6 +1639,8 @@
       const md1Id = uid('md');
       const st2Id = uid('st');
       return {
+        activeDate: todayISO(),
+        history: [],
         capacityLimit: 5.5,
         inboxCollapsed: false,
         inbox: [
@@ -1638,12 +1738,26 @@
       };
     }
 
+    function normalizeState(parsed) {
+      const s = parsed && typeof parsed === 'object' ? parsed : {};
+      s.activeDate = s.activeDate || todayISO();
+      s.history = Array.isArray(s.history) ? s.history : [];
+      s.inbox = Array.isArray(s.inbox) ? s.inbox : [];
+      s.multiday = Array.isArray(s.multiday) ? s.multiday : [];
+      s.singleBacklog = Array.isArray(s.singleBacklog) ? s.singleBacklog : [];
+      s.timeline = Array.isArray(s.timeline) ? s.timeline : [];
+      s.focus = Array.isArray(s.focus) ? s.focus : [];
+      s.doneList = Array.isArray(s.doneList) ? s.doneList : [];
+      if (!s.capacityLimit) s.capacityLimit = 5.5;
+      return s;
+    }
+
     function loadState() {
       try {
         const raw = localStorage.getItem(STORAGE_KEY);
         if (raw) {
           const parsed = JSON.parse(raw);
-          if (parsed && Array.isArray(parsed.timeline)) return parsed;
+          if (parsed && Array.isArray(parsed.timeline)) return normalizeState(parsed);
         }
       } catch (e) { console.warn('Load state failed', e); }
       return defaultState();
@@ -1652,6 +1766,91 @@
     let state = loadState();
     function saveState() {
       try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    }
+
+    function mergeUniqueById(existing = [], incoming = []) {
+      const seen = new Set(existing.map(x => x && x.id).filter(Boolean));
+      const merged = [...existing];
+      incoming.forEach(item => {
+        if (!item) return;
+        if (item.id && seen.has(item.id)) return;
+        if (item.id) seen.add(item.id);
+        merged.push(item);
+      });
+      return merged;
+    }
+
+    function rolloverIfNeeded() {
+      const today = todayISO();
+      if (!state.activeDate) {
+        state.activeDate = today;
+        saveState();
+        return null;
+      }
+      if (state.activeDate === today) return null;
+
+      const prevDate = state.activeDate;
+      const doneItems = (state.doneList || []).map(d => ({ ...d }));
+      const focusSnapshot = (state.focus || []).map(f => ({ ...f }));
+      const timelineDone = (state.timeline || [])
+        .filter(b => b.done)
+        .map(b => ({
+          id: b.id,
+          title: b.title,
+          parentLabel: b.parentLabel || '',
+          startSlot: b.startSlot,
+          durationSlots: b.durationSlots,
+          sourceType: b.sourceType || 'single'
+        }));
+
+      if (doneItems.length > 0 || focusSnapshot.length > 0 || timelineDone.length > 0) {
+        let entry = state.history.find(h => h.date === prevDate);
+        if (!entry) {
+          entry = {
+            date: prevDate,
+            doneList: [],
+            focus: [],
+            timelineDone: [],
+            totalDoneHours: 0,
+            archivedAt: new Date().toISOString()
+          };
+          state.history.unshift(entry);
+        }
+        entry.doneList = mergeUniqueById(entry.doneList, doneItems);
+        entry.focus = mergeUniqueById(entry.focus, focusSnapshot);
+        entry.timelineDone = mergeUniqueById(entry.timelineDone, timelineDone);
+        entry.totalDoneHours = Number(entry.doneList.reduce((s, d) => s + (Number(d.duration) || 0), 0).toFixed(1));
+        entry.archivedAt = new Date().toISOString();
+        state.history.sort((a, b) => String(b.date || '').localeCompare(String(a.date || '')));
+      }
+
+      // 将未完成且不在任务池/跨天列表中的孤立时间块温和退回单日任务池，避免遗漏
+      let carriedCount = 0;
+      (state.timeline || []).filter(b => !b.done).forEach(b => {
+        const hasParent = b.parentId && (
+          (b.sourceType === 'multiday' && getParent('multiday', b.parentId)) ||
+          (b.sourceType === 'single' && getParent('single', b.parentId))
+        );
+        if (!hasParent) {
+          state.singleBacklog.unshift({
+            id: uid('sg'),
+            title: b.title.startsWith('[昨日未完]') ? b.title : `[昨日未完] ${b.title}`,
+            duration: Math.max(0.5, (b.durationSlots || 1) * 0.5),
+            plan: emptyPlan(),
+            subtasks: []
+          });
+          carriedCount++;
+        }
+      });
+
+      // 新的一天：清空昨日已完成清单与时间轴，保留未完成的跨天/单日任务与未完成焦点
+      state.timeline = [];
+      state.doneList = [];
+      state.focus = (state.focus || []).filter(f => !f.done);
+      state.activeDate = today;
+      saveState();
+
+      return { prevDate, archivedDoneCount: doneItems.length, carriedCount };
     }
 
     /* =========================================================================
@@ -3072,11 +3271,15 @@
       renderWrapUp();
     }
 
+    function formatDoneMarkdown(doneList) {
+      return doneList && doneList.length
+        ? doneList.map(d => `- [x] ${d.text}（${fmtDur(d.duration)}）`).join('\n')
+        : '- 今日以沟通与思考梳理为主，已完成整理收尾。';
+    }
+
     function buildMarkdownReport() {
       const totalH = state.doneList.reduce((s, d) => s + (Number(d.duration) || 0), 0);
-      const doneLines = state.doneList.length
-        ? state.doneList.map(d => `- [x] ${d.text}（${fmtDur(d.duration)}）`).join('\n')
-        : '- 今日以沟通与思考梳理为主，已完成整理收尾。';
+      const doneLines = formatDoneMarkdown(state.doneList);
       const multiLines = state.multiday.length
         ? state.multiday.map(p => {
             const pct = Math.min(100, Math.round(((p.loggedHours || 0) / Math.max(0.5, p.totalHours || 1)) * 100));
@@ -3089,6 +3292,19 @@
         : '- 暂无等待他人跟进事项';
 
       return `# 每日工作复盘 · ${todayISO()}\n\n## ✅ 今日完成清单（累计 ${Number(totalH.toFixed(1))}h）\n${doneLines}\n\n## 🏔️ 跨天持续事项进度\n${multiLines}\n\n## ⏳ 等待他人跟进\n${waitLines}\n\n## 🌱 明日温和启动\n- 优先推进核心焦点，保留 20% 弹性缓冲时间。`;
+    }
+
+    function buildHistoryMarkdown(entry) {
+      const totalH = entry.doneList.reduce((s, d) => s + (Number(d.duration) || 0), 0);
+      const doneLines = formatDoneMarkdown(entry.doneList);
+      const focusLines = (entry.focus && entry.focus.length)
+        ? entry.focus.map(f => `- [${f.done ? 'x' : ' '}] ${f.text}`).join('\n')
+        : '- 当日未锁定核心焦点';
+      const tlLines = (entry.timelineDone && entry.timelineDone.length)
+        ? entry.timelineDone.map(b => `- [x] ${slotToStr(b.startSlot)}–${slotToStr(b.startSlot + b.durationSlots)} ${b.title}${b.parentLabel ? `（${b.parentLabel}）` : ''}`).join('\n')
+        : '';
+
+      return `# 工作记录归档 · ${entry.date}\n\n## ✅ 完成清单（累计 ${Number(totalH.toFixed(1))}h）\n${doneLines}\n\n## ⭐ 当日核心焦点\n${focusLines}${tlLines ? `\n\n## 🗓️ 已完成时间块\n${tlLines}` : ''}`;
     }
 
     function renderWrapUp() {
@@ -3113,15 +3329,214 @@
       document.getElementById('wrapReportArea').value = buildMarkdownReport();
     }
 
+    function copyTextWithFallback(text, successMsg, fallbackTextarea) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => showToast(successMsg)).catch(() => {
+          if (fallbackTextarea) {
+            fallbackTextarea.select();
+            try { document.execCommand('copy'); showToast(successMsg); return; } catch (e) {}
+          }
+          showToast('请手动全选复制');
+        });
+        return;
+      }
+      if (fallbackTextarea) {
+        fallbackTextarea.select();
+        try {
+          document.execCommand('copy');
+          showToast(successMsg);
+          return;
+        } catch (e) {}
+      }
+      showToast('请手动全选复制');
+    }
+
     function copyReport() {
       const ta = document.getElementById('wrapReportArea');
-      ta.select();
-      try {
-        document.execCommand('copy');
-        showToast('已复制今日 Markdown 复盘日报 📋');
-      } catch (e) {
-        showToast('请手动全选复制');
+      copyTextWithFallback(ta.value, '已复制今日 Markdown 复盘日报 📋', ta);
+    }
+
+    /* =========================================================================
+       7.5 弹框 4：📜 每日完成历史归档
+       ========================================================================= */
+    let selectedHistoryDate = null;
+
+    function formatISOWithWeekday(iso) {
+      if (!iso) return '';
+      const d = new Date(iso + 'T00:00:00');
+      if (isNaN(d.getTime())) return iso;
+      const wk = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
+      return `${iso} · ${wk[d.getDay()]}`;
+    }
+
+    function openHistoryModal() {
+      const list = state.history || [];
+      if (!selectedHistoryDate || !list.some(h => h.date === selectedHistoryDate)) {
+        selectedHistoryDate = list.length ? list[0].date : null;
       }
+      const inp = document.getElementById('historySearchInput');
+      if (inp) inp.value = '';
+      renderHistoryModal();
+      document.getElementById('historyModal').classList.remove('hidden');
+    }
+
+    function closeHistoryModal() {
+      document.getElementById('historyModal').classList.add('hidden');
+    }
+
+    function selectHistoryDate(date) {
+      selectedHistoryDate = date;
+      renderHistoryModal();
+    }
+
+    function copyHistoryReport(date) {
+      const entry = (state.history || []).find(h => h.date === date);
+      if (!entry) return;
+      copyTextWithFallback(buildHistoryMarkdown(entry), `已复制 ${date} 的复盘记录 📋`);
+    }
+
+    function deleteHistoryEntry(date) {
+      if (!confirm(`确定删除 ${date} 的历史归档记录吗？`)) return;
+      state.history = (state.history || []).filter(h => h.date !== date);
+      if (selectedHistoryDate === date) {
+        selectedHistoryDate = state.history.length ? state.history[0].date : null;
+      }
+      saveState();
+      renderHistoryBadge();
+      renderHistoryModal();
+      showToast('已删除该日历史归档');
+    }
+
+    function renderHistoryBadge() {
+      const badge = document.getElementById('historyCountBadge');
+      if (!badge) return;
+      const n = (state.history || []).length;
+      badge.textContent = n;
+      badge.classList.toggle('hidden', n === 0);
+    }
+
+    function renderHistoryModal() {
+      const listEl = document.getElementById('historyDayList');
+      const detailEl = document.getElementById('historyDetail');
+      const query = ((document.getElementById('historySearchInput') || {}).value || '').trim().toLowerCase();
+      const all = state.history || [];
+
+      const filtered = query
+        ? all.filter(h => {
+            if (formatISOWithWeekday(h.date).toLowerCase().includes(query)) return true;
+            if ((h.doneList || []).some(d => (d.text || '').toLowerCase().includes(query))) return true;
+            if ((h.focus || []).some(f => (f.text || '').toLowerCase().includes(query))) return true;
+            if ((h.timelineDone || []).some(b => (b.title || '').toLowerCase().includes(query) || (b.parentLabel || '').toLowerCase().includes(query))) return true;
+            return false;
+          })
+        : all;
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = `<div class="empty-hint" style="margin-top:8px;">${all.length === 0 ? '暂无跨天归档记录' : '没有匹配的历史记录'}</div>`;
+        detailEl.innerHTML = all.length === 0
+          ? `<div class="empty-hint" style="padding:48px 24px; margin:auto; max-width:440px; font-size:13px; line-height:1.7;">
+              🌿 <strong>还没有过往日期的归档记录</strong><br/>
+              今天完成的事项会留在主界面「✅ 今日完成清单」中；<br/>
+              明天再次打开 CalmDay 时，系统会自动把今天的完成记录归档到这里，让新的一天清爽开始。
+            </div>`
+          : `<div class="empty-hint" style="padding:40px; margin:auto;">未找到包含「${esc(query)}」的归档记录</div>`;
+        return;
+      }
+
+      if (!filtered.some(h => h.date === selectedHistoryDate)) {
+        selectedHistoryDate = filtered[0].date;
+      }
+
+      listEl.innerHTML = filtered.map(h => {
+        const totalH = (h.doneList || []).reduce((s, d) => s + (Number(d.duration) || 0), 0);
+        const active = h.date === selectedHistoryDate;
+        return `
+          <button type="button" class="history-day-item ${active ? 'active' : ''}" onclick="selectHistoryDate('${h.date}')">
+            <div style="display:flex; align-items:center; justify-content:space-between; gap:6px;">
+              <strong style="font-size:13px; color:var(--ink);">${esc(formatISOWithWeekday(h.date))}</strong>
+              <span class="badge badge-sage">${(h.doneList || []).length} 项</span>
+            </div>
+            <div style="font-size:11px; color:var(--muted); display:flex; gap:10px;">
+              <span>累计 ${Number(totalH.toFixed(1))}h</span>
+              ${(h.focus && h.focus.length) ? `<span>⭐ 焦点 ${h.focus.filter(f => f.done).length}/${h.focus.length}</span>` : ''}
+            </div>
+          </button>
+        `;
+      }).join('');
+
+      const cur = filtered.find(h => h.date === selectedHistoryDate);
+      if (!cur) return;
+      const doneItems = cur.doneList || [];
+      const focusItems = cur.focus || [];
+      const tlDoneItems = cur.timelineDone || [];
+      const totalH = doneItems.reduce((s, d) => s + (Number(d.duration) || 0), 0);
+
+      detailEl.innerHTML = `
+        <div style="display:flex; align-items:center; justify-content:space-between; gap:12px; padding-bottom:12px; border-bottom:1px solid var(--border); flex-shrink:0;">
+          <div>
+            <h4 style="font-size:18px; font-weight:700; color:var(--ink);">${esc(formatISOWithWeekday(cur.date))}</h4>
+            <div style="font-size:12px; color:var(--muted); margin-top:3px;">
+              完成 ${doneItems.length} 项 · 累计投入 <strong style="color:var(--sage-dark);">${Number(totalH.toFixed(1))}h</strong>
+              ${focusItems.length ? ` · 焦点完成 ${focusItems.filter(f => f.done).length}/${focusItems.length}` : ''}
+            </div>
+          </div>
+          <div style="display:flex; gap:8px; flex-shrink:0;">
+            <button type="button" class="btn-primary" style="padding:7px 14px; font-size:12px;" onclick="copyHistoryReport('${cur.date}')">📋 复制当日复盘</button>
+            <button type="button" class="btn-ghost" style="padding:7px 12px; font-size:12px;" onclick="deleteHistoryEntry('${cur.date}')">删除</button>
+          </div>
+        </div>
+
+        <div class="history-section">
+          <div class="history-section-title">
+            <span>✅ 当日完成清单</span>
+            <span class="badge badge-sage">${doneItems.length} 项 · ${Number(totalH.toFixed(1))}h</span>
+          </div>
+          ${doneItems.length ? doneItems.map(d => `
+            <div class="done-item" style="background:#FFF;">
+              <div style="min-width:0; flex:1;">
+                <div style="word-break:break-word;">${esc(d.text)}</div>
+                <div style="font-size:10.5px; color:var(--subtle); margin-top:2px;">
+                  ${d.time || ''} · ${fmtDur(d.duration)} ${d.isUnplanned ? '· <span style="color:var(--sage-dark);">计划外</span>' : ''}
+                </div>
+              </div>
+            </div>
+          `).join('') : `<div class="empty-hint">当日无完成清单记录</div>`}
+        </div>
+
+        ${focusItems.length ? `
+          <div class="history-section">
+            <div class="history-section-title">
+              <span>⭐ 当日核心焦点</span>
+              <span class="badge badge-terra">${focusItems.filter(f => f.done).length}/${focusItems.length} 已完成</span>
+            </div>
+            ${focusItems.map(f => `
+              <div class="focus-item" style="margin-bottom:6px;">
+                <span style="${f.done ? 'text-decoration:line-through; color:var(--muted);' : 'color:var(--ink);'}">${f.done ? '✅' : '○'} ${esc(f.text)}</span>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+
+        ${tlDoneItems.length ? `
+          <div class="history-section">
+            <div class="history-section-title">
+              <span>🗓️ 当日已完成时间块</span>
+              <span class="badge">${tlDoneItems.length} 个</span>
+            </div>
+            ${tlDoneItems.map(b => `
+              <div class="done-item" style="background:#FFF;">
+                <div style="min-width:0; flex:1;">
+                  <div style="font-weight:600;">${esc(b.title)}</div>
+                  <div style="font-size:10.5px; color:var(--muted); margin-top:2px;">
+                    ${slotToStr(b.startSlot)}–${slotToStr(b.startSlot + b.durationSlots)} · ${fmtDur(b.durationSlots * 0.5)}
+                    ${b.parentLabel ? ` · 🏔️ ${esc(b.parentLabel)}` : ''}
+                  </div>
+                </div>
+              </div>
+            `).join('')}
+          </div>
+        ` : ''}
+      `;
     }
 
     /* =========================================================================
@@ -3146,10 +3561,11 @@
         try {
           const parsed = JSON.parse(ev.target.result);
           if (parsed && Array.isArray(parsed.timeline)) {
-            state = parsed;
+            state = normalizeState(parsed);
+            const rolled = rolloverIfNeeded();
             saveState();
             renderAll();
-            showToast('备份导入成功 ✨');
+            showToast(rolled ? `备份导入成功，已归档 ${rolled.prevDate} 记录 ✨` : '备份导入成功 ✨');
           } else { showToast('文件格式不匹配'); }
         } catch { showToast('解析 JSON 失败'); }
       };
@@ -3162,6 +3578,7 @@
         if (!document.getElementById('workbenchModal').classList.contains('hidden')) closeWorkbench();
         else if (!document.getElementById('taskModal').classList.contains('hidden')) closeTaskModal();
         else if (!document.getElementById('wrapUpModal').classList.contains('hidden')) closeWrapUpModal();
+        else if (!document.getElementById('historyModal').classList.contains('hidden')) closeHistoryModal();
         return;
       }
       const tag = document.activeElement && document.activeElement.tagName;
@@ -3183,17 +3600,45 @@
       renderFocus();
       renderDone();
       renderWaiting();
+      renderHistoryBadge();
       if (wbTarget) renderWorkbench();
     }
 
-    // 初始化启动
-    (function init() {
+    function updateDateLabel() {
       const d = new Date();
       const wk = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
       document.getElementById('todayDateLabel').textContent =
         `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日 · ${wk[d.getDay()]}`;
+    }
+
+    function checkDayRollover(showNotice = true) {
+      const res = rolloverIfNeeded();
+      if (res) {
+        updateDateLabel();
+        renderAll();
+        if (showNotice) {
+          const msg = res.archivedDoneCount > 0
+            ? `新的一天开始啦 🌿 昨日 ${res.archivedDoneCount} 条完成记录已自动归档至「📜 历史记录」`
+            : '新的一天开始啦 🌿 已为你准备好清爽工作台';
+          showToast(msg);
+        }
+      }
+    }
+
+    // 初始化启动
+    (function init() {
+      updateDateLabel();
       buildTimelineGrid();
+      const rolled = rolloverIfNeeded();
       renderAll();
+      if (rolled && rolled.archivedDoneCount > 0) {
+        setTimeout(() => showToast(`已自动归档 ${rolled.prevDate} 的 ${rolled.archivedDoneCount} 条完成记录 📜`), 300);
+      }
+      document.addEventListener('visibilitychange', () => {
+        if (document.visibilityState === 'visible') checkDayRollover(true);
+      });
+      window.addEventListener('focus', () => checkDayRollover(true));
+      setInterval(() => checkDayRollover(true), 60000);
     })();
   </script>
 </body>
