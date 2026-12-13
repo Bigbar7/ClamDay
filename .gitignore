@@ -1,1 +1,6 @@
 .DS_Store
+.tools/
+desktop/node_modules/
+desktop/src-tauri/target/
+desktop/src-tauri/gen/
+desktop/test-results/

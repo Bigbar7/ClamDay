@@ -1,0 +1,473 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright";
+import { readFile, mkdir } from "node:fs/promises";
+import { createServer } from "node:http";
+import { once } from "node:events";
+const out = process.env.E || "test-results";
+await mkdir(out, { recursive: true });
+const server = createServer(async (req, res) => {
+  try {
+    if (!/^\/[\w.-]+$/.test(req.url)) throw Error();
+    const file = await readFile(new URL("../ui" + req.url, import.meta.url));
+    res.setHeader(
+      "Content-Type",
+      {
+        js: "text/javascript",
+        svg: "image/svg+xml",
+        css: "text/css",
+        html: "text/html",
+      }[req.url.split(".").pop()] + "; charset=utf-8",
+    );
+    res.end(file);
+  } catch {
+    res.writeHead(404).end();
+  }
+}).listen(0, "127.0.0.1");
+await once(server, "listening");
+const url = "http://127.0.0.1:" + server.address().port;
+const browser = await chromium.launch({
+  channel: process.env.CHANNEL || "chrome",
+});
+try {
+  const page = await browser.newPage({
+    timezoneId: "Asia/Shanghai",
+    locale: "zh-CN",
+    deviceScaleFactor: 1,
+  });
+  console.log("Headless Chromium", browser.version());
+  const errors = [];
+  page.on("pageerror", (e) => {
+    errors.push(String(e));
+    console.error(e);
+  });
+  page.setDefaultTimeout(2800);
+  await page.clock.setFixedTime(new Date("2026-12-14T09:20:00+08:00"));
+  await page.addInitScript(() => {
+    const data = {
+      version: 3,
+      capacity: 330,
+      history: [],
+      inbox: ["查一下纸样寄送进度", "周五之前回复场地邮件"].map((text, k) => ({
+        id: "n" + k,
+        text,
+        fresh: k === 0,
+      })),
+      tasks: [
+        {
+          id: "p",
+          multi: true,
+          title: "冬季刊 · 内容策划",
+          deadline: "2026-12-21",
+          plan: {},
+          steps: [
+            { id: "s0", text: "准备", done: true },
+            { id: "s1", text: "写下开篇的三个问题", est: 45 },
+            {
+              id: "s2",
+              text: "等插画初稿",
+              waiting: true,
+              owner: "插画工作室",
+            },
+            { id: "s3", text: "校对" },
+          ],
+        },
+        { id: "p2", title: "整理采访授权书", est: 30, plan: {}, steps: [] },
+      ],
+      items: [
+        {
+          title: "写下开篇的三个问题",
+          parent: "冬季刊 · 内容策划",
+          task: "p",
+          step: "s1",
+          est: 45,
+          start: 600,
+          len: 45,
+          star: true,
+        },
+        {
+          title: "确认周末徒步路线",
+          next: "先看看沿途的补水点",
+          star: true,
+          est: 20,
+        },
+        { title: "下午的编辑例会", start: 840, len: 60, est: 60 },
+        { title: "取回冲洗好的胶卷" },
+        { title: "给窗台的植物浇水", time: "09:10", done: true, actual: 10 },
+      ].map((v, k) => ({ ...v, id: "i" + k, date: "2026-12-14" })),
+    };
+    window.db = { data, rev: 0 };
+    window.originData = structuredClone(data);
+    window.__TAURI__ = {
+      core: {
+        invoke: async (name, args) => {
+          switch (name) {
+            case "load":
+              return structuredClone(window.db);
+            case "shortcut_ready":
+              return true;
+            case "save":
+              if (window.deferSave)
+                await new Promise((resolve) => {
+                  window.release = resolve;
+                });
+              if (window.fail) throw window.fail;
+              if (args.expected !== window.db.rev) throw "CONFLICT";
+              window.db.data = structuredClone(args.data);
+              window.restored = args.restore;
+              return ++window.db.rev;
+            case "backups":
+              return [
+                {
+                  kind: "daily",
+                  key: "2026-12-12",
+                  stamp: "2026-12-12T08:00:00Z",
+                },
+              ];
+            case "preview":
+              return structuredClone(window.originData);
+            case "dismiss":
+              window.dismissed = true;
+              return;
+            default:
+              throw Error(name);
+          }
+        },
+      },
+    };
+  });
+  const shot = async (name, width, height) => {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(() => document.fonts.ready);
+    await page.screenshot({ path: out + "/" + name + ".png" });
+  };
+  const loc = (s) => page.locator(s);
+  const click = async (s) => loc(s).first().click();
+  const act = (a) => click('[data-act="' + a + '"]');
+  const tab = (id) => click('#tabs [data-id="' + id + '"]');
+  const esc = () => page.keyboard.press("Escape");
+  const db = () => page.evaluate(() => window.db.data);
+  async function seed(fn) {
+    await page.evaluate(fn);
+    await page.evaluate(() => {
+      window.db.rev++;
+      document.activeElement.blur();
+      window.dispatchEvent(new Event("focus"));
+    });
+  }
+  const reset = () =>
+    seed(() => (window.db.data = structuredClone(window.originData)));
+  async function layout(width) {
+    await page.setViewportSize({ width, height: 844 });
+    const overflow = await page.evaluate(() =>
+      [
+        document.documentElement,
+        ...document.querySelectorAll(
+          "main,main>*,header,form,article,.title,.range,.bar,#tabs",
+        ),
+      ]
+        .filter((x) => x.clientWidth && x.scrollWidth > x.clientWidth + 1)
+        .map((x) => x.tagName + " " + x.className),
+    );
+    assert.deepEqual(overflow, [], "overflow at " + width + " " + overflow);
+    assert.equal(await loc("main>*:visible").count(), width < 1040 ? 1 : 3);
+    assert(
+      await loc(".range:visible").evaluateAll((list) =>
+        list.every((x) => x.clientHeight < 25),
+      ),
+    );
+  }
+  await page.goto(url + "/index.html");
+  await page.waitForSelector(".focus");
+  await shot("wide", 1400, 900);
+  assert.match(await loc("#axis").innerText(), /1小时45分.*5小时30分/);
+  assert.match(
+    await loc("#projects").innerText(),
+    /已入今日 · 写下开篇的三个问题/,
+  );
+  await shot("narrow", 390, 844);
+  assert.equal(await loc("#tabs .badge").innerText(), "1");
+  await tab("axis");
+  await shot("axis", 420, 844);
+  await tab("pool");
+  await shot("pool", 420, 844);
+  await tab("today");
+  assert.equal(await loc("#tabs .badge").count(), 0);
+  await shot("seen", 390, 844);
+  console.log("PASS same data, duration, three tabs, new badge before/after");
+  await seed(() => {
+    const long =
+      "和印刷工作室逐页确认冬季专题版面里的照片授权范围与标注方式并汇总最终校对意见";
+    const s = window.db.data;
+    s.inbox[0].text = long;
+    s.tasks[0].title = long;
+    s.tasks[0].steps[1].text = long;
+    Object.assign(s.items[0], { title: long, parent: long, len: 15 });
+    Object.assign(s.items[2], { start: 615, len: 15, title: long });
+  });
+  for (const width of [390, 420, 1039, 1040, 1400]) {
+    if (width < 1040) await tab("today");
+    await layout(width);
+    await shot("long-" + width, width, 900);
+    if (width < 1040) {
+      await tab("pool");
+      await layout(width);
+      if (width === 420) await shot("long-pool", width, 900);
+      await tab("axis");
+      await layout(width);
+    }
+    const blocks = await loc(".block").evaluateAll((nodes) =>
+      nodes.map((x) => x.getBoundingClientRect()),
+    );
+    assert.equal(blocks.length, 2);
+    assert(blocks[0].bottom <= blocks[1].top);
+    if (width === 420) await shot("adjacent", 420, 900);
+    await loc(".block .title").nth(1).click();
+    await page.waitForSelector("dialog[open]");
+    await esc();
+    assert(
+      await loc(".block .title")
+        .nth(1)
+        .evaluate((x) => x === document.activeElement),
+    );
+    console.log(
+      "PASS no horizontal overflow, unbroken time, two clickable adjacent 15m blocks, Esc focus",
+      width,
+    );
+  }
+  await reset();
+  await click(".focus .tick");
+  assert.equal((await db()).tasks[0].steps[1].done, true);
+  assert(!(await db()).tasks[0].closed);
+  assert(!(await db()).items[0].actual);
+  assert.match(await loc("#projects").innerText(), /下一步 · 校对/);
+  assert.equal(
+    await loc(
+      ".focus .checked[data-id=i0],#axis .checked[data-id=i0],#done .checked[data-id=i0]",
+    ).count(),
+    3,
+  );
+  await click('[data-id="i2"][data-act="star"]');
+  await esc();
+  await shot("three", 1400, 960);
+  await click('[data-id="i3"][data-act="star"]');
+  await shot("full", 1400, 960);
+  assert.match(await loc("#toast").innerText(), /已满/);
+  await click("#projects [data-act=choose]");
+  await click('#projects .ico[aria-label^="已入今日"]');
+  await esc();
+  assert.equal((await db()).items.filter((i) => i.step === "s3").length, 1);
+  await shot("progress", 1400, 960);
+  await loc("#done").scrollIntoViewIfNeeded();
+  assert(await loc("#today").evaluate((x) => x.scrollTop > 0));
+  await shot("completed", 1400, 960);
+  await loc("#today").evaluate((x) => (x.scrollTop = 0));
+  console.log(
+    "PASS step progress, duplicate prevention, done focus and cap, actual empty",
+  );
+  await reset();
+  await click('[data-id="i3"][data-act="star"]');
+  await shot("optional", 420, 900);
+  await loc("#next input").fill("带好取件码");
+  await page.keyboard.press("Enter");
+  assert.equal((await db()).items[3].next, "带好取件码");
+  await click(".schedule[data-id=i3]");
+  await loc("input[name=start]").fill("08:30");
+  await click("dialog .primary");
+  await shot("past", 420, 844);
+  assert.match(await loc("#error").innerText(), /已过去/);
+  await esc();
+  await page.clock.setFixedTime(new Date("2026-12-14T23:58:00+08:00"));
+  await click(".schedule[data-id=i3]");
+  await shot("late", 420, 844);
+  assert.equal(await loc("input[name=start]").inputValue(), "");
+  await esc();
+  await page.clock.setFixedTime(new Date("2026-12-15T09:02:00+08:00"));
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await page.waitForSelector("#carry");
+  await shot("carry", 420, 900);
+  await act("history");
+  await act("report");
+  await shot("history", 420, 844);
+  await esc();
+  await act("carry");
+  assert.equal((await db()).items[0].start, null);
+  await loc("#extra [name=title]").fill("额外整理书架");
+  await page.keyboard.press("Enter");
+  assert((await db()).items[0].extra);
+  assert.equal((await db()).items[1].start, null);
+  await act("review");
+  await shot("review", 420, 844);
+  await esc();
+  console.log(
+    "PASS optional next, past and midnight guard, rollover, history, review, unplanned",
+  );
+  await act("data");
+  await loc("#import").setInputFiles("tests/legacy.json");
+  await page.getByText("导入预览").waitFor();
+  await shot("import", 420, 844);
+  assert(!(await page.evaluate(() => window.restored)));
+  await click("dialog .primary");
+  assert(await page.evaluate(() => window.restored));
+  assert.equal((await db()).tasks[0].title, "整理画册");
+  await act("data");
+  await act("preview");
+  await shot("restore", 420, 844);
+  await esc();
+  assert.equal((await db()).tasks[0].title, "整理画册");
+  console.log("PASS legacy preview/confirm, restore preview/cancel");
+  await seed(
+    () =>
+      (window.db.data = {
+        version: 3,
+        capacity: 330,
+        tasks: [],
+        inbox: [],
+        items: [],
+        history: [],
+      }),
+  );
+  await shot("blank", 1400, 900);
+  await page.keyboard.press("/");
+  await page.keyboard.type("capture");
+  await page.keyboard.press("Enter");
+  assert.equal((await db()).inbox.length, 1);
+  const snapshot = () => page.evaluate(() => structuredClone(window.db));
+  const before = await snapshot();
+  await page.evaluate(() => {
+    document.querySelector("#toast").textContent = "";
+    window.deferSave = true;
+    window.alerts = [];
+    new MutationObserver(() => {
+      const error = document.querySelector("#alert").textContent;
+      if (error)
+        window.alerts.push({
+          error,
+          toast: document.querySelector("#toast").textContent,
+        });
+    }).observe(document.querySelector("#alert"), { childList: true });
+  });
+  await page.keyboard.type("today");
+  await page.keyboard.press("Shift+Enter");
+  assert.deepEqual(await snapshot(), before);
+  assert.equal(await loc("#toast").textContent(), "");
+  console.log(
+    "PASS deferred write pending, no success, unchanged revision",
+    before.rev,
+  );
+  await page.evaluate(() => {
+    window.deferSave = false;
+    window.release();
+  });
+  assert.equal((await snapshot()).rev, before.rev + 1);
+  assert.match(await loc("#toast").textContent(), /已加入今日/);
+  assert.equal((await db()).items.length, 1);
+  assert(!(await db()).items[0].start);
+  await page.keyboard.press("Tab");
+  assert(
+    await page.evaluate(() =>
+      document.activeElement.matches("button:focus-visible"),
+    ),
+  );
+  await page.evaluate(async () => {
+    const { data, rev } = await window.__TAURI__.core.invoke("load");
+    data.inbox.unshift({
+      id: "external",
+      text: "另一窗口刚保存的记录",
+      fresh: true,
+    });
+    await window.__TAURI__.core.invoke("save", { expected: rev, data });
+  });
+  const newer = await snapshot();
+  assert.match(await loc("#toast").textContent(), /已加入今日/);
+  console.log(
+    "Other writer committed rev",
+    newer.rev,
+    "after success at",
+    newer.rev - 1,
+  );
+  await click(".tick");
+  assert(!(await db()).items[0].done);
+  await shot("conflict", 1400, 900);
+  assert.deepEqual(await snapshot(), newer);
+  const conflict = await page.evaluate(() => window.alerts.at(-1));
+  console.log("At conflict", conflict);
+  assert.match(conflict.error, /其他窗口/);
+  assert.equal(conflict.toast, "");
+  await act("reload");
+  assert.match(await loc("#inbox").innerText(), /另一窗口刚保存/);
+  await shot("refreshed", 1400, 900);
+  await loc("#entry").fill("后续写入");
+  await page.keyboard.press("Enter");
+  assert.match(await loc("#toast").textContent(), /已收入收集箱/);
+  const good = await snapshot();
+  await page.evaluate(() => (window.fail = "磁盘写入失败"));
+  await click(".tick");
+  assert.match(await loc("#alert").innerText(), /磁盘/);
+  const failed = await page.evaluate(() => window.alerts.at(-1));
+  console.log("At ordinary failure", failed);
+  assert.equal(failed.toast, "");
+  assert.deepEqual(await snapshot(), good);
+  await shot("write-error", 1400, 900);
+  console.log(
+    "PASS keyboard Enter inbox, Shift+Enter unscheduled today, Tab, stale and failed write",
+  );
+  await page.evaluate(() => {
+    window.fail = null;
+  });
+  await act("reload");
+  await click("#projects [data-act=new]");
+  await loc("dialog [name=title]").fill("专题策划");
+  await loc("dialog [name=lines]").fill("策划 30m\n校稿 1.5h");
+  await click("dialog .primary");
+  assert.equal((await db()).tasks[0].steps.length, 2);
+  await click("#projects [data-act=choose]");
+  const project = (await db()).tasks[0];
+  const picked = (await db()).items[0];
+  assert.equal(picked.title, "策划");
+  assert.equal(picked.est, 30);
+  await click('.schedule[data-id="' + picked.id + '"]');
+  await loc("input[name=start]").fill("10:30");
+  await click("dialog .primary");
+  assert.equal((await db()).items[0].start, 630);
+  await click("#axis .tick");
+  assert.equal((await db()).tasks[0].steps[0].done, true);
+  await click('#done .title[data-id="' + picked.id + '"]');
+  await loc("dialog [name=actual]").fill("12");
+  await click("dialog .primary");
+  assert.equal((await db()).items[0].actual, 12);
+  await click("#projects .title");
+  await act("step");
+  await loc("[name=waiting]").check();
+  await click("dialog .primary");
+  assert.equal((await db()).tasks[0].steps[1].waiting, true);
+  await act("resolve");
+  assert.equal((await db()).tasks[0].steps[1].waiting, false);
+  await click("#projects [data-act=choose]");
+  await click("#today .entry .tick");
+  assert(!(await db()).tasks[0].closed);
+  await click("#projects .title");
+  await act("finish");
+  await click("dialog .primary");
+  assert((await db()).tasks.find((t) => t.id === project.id).closed);
+  console.log(
+    "PASS new multi-day task, scheduling, optional actual, waiting, manual finish",
+  );
+  await page.goto(url + "/capture.html");
+  await loc("input").fill("明天带上手写的采访提纲");
+  await shot("quick", 490, 108);
+  await page.keyboard.press("Enter");
+  assert(await page.evaluate(() => window.dismissed));
+  assert.equal((await db()).inbox[0].text, "明天带上手写的采访提纲");
+  await page.evaluate(() => (window.dismissed = false));
+  await loc("input").fill("cancel");
+  await esc();
+  assert(await page.evaluate(() => window.dismissed));
+  assert.equal((await db()).inbox.length, 3);
+  console.log(
+    "PASS Web capture Enter/Esc dismiss requests, system focus not simulated",
+  );
+  assert.deepEqual(errors, []);
+} finally {
+  await browser.close();
+  server.close();
+}

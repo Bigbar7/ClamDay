@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="310" height="120" viewBox="0 0 310 120">
+<circle cx="213" cy="54" r="25" fill="#f4ce83"/>
+<path fill="#cddfcb" d="M0 120Q86 90 116 94Q196 74 238 58T310 45V120Z"/>
+<path fill="#aecdb6" d="M41 120Q120 78 189 83Q236 86 310 60V120Z"/>
+<path fill="#90b89e" d="M125 120Q218 91 254 88Q282 82 310 73V120Z"/>
+<path fill="#6e9d87" d="M180 120Q230 106 310 92V120Z"/>
+<g fill="#5a8873"><path id="tree" d="M277 101l6-14h-4l5-12h-3l5-15 5 15h-3l5 12h-4l6 14z"/><use href="#tree" transform="translate(40 28) scale(.74)"/><use href="#tree" transform="translate(107 43) scale(.55)"/></g>
+<path d="M151 44q6 0 9 5 2-6 8-7m-37 16q4 0 6 3 1-4 6-5" stroke="#719580" fill="none" stroke-width="2" stroke-linecap="round"/></svg>

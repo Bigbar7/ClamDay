@@ -1,0 +1,124 @@
+{
+  "activeDate": "2026-12-13",
+  "history": [
+    {
+      "date": "2026-12-12",
+      "doneList": [
+        {
+          "id": "done-1",
+          "text": "整理备忘",
+          "time": "12:20",
+          "duration": 1,
+          "isUnplanned": false
+        }
+      ],
+      "timelineDone": [],
+      "focus": [],
+      "totalDoneHours": 1,
+      "archivedAt": "2026-12-12T10:00:00Z"
+    }
+  ],
+  "capacityLimit": 5.5,
+  "inboxCollapsed": false,
+  "inbox": [
+    {
+      "id": "in1",
+      "text": "核对反馈"
+    }
+  ],
+  "multiday": [
+    {
+      "id": "m1",
+      "title": "整理画册",
+      "targetDate": "2026-12-22",
+      "totalHours": 5,
+      "loggedHours": 1,
+      "plan": {
+        "dod": "小样",
+        "boundary": "两页",
+        "stakeholders": {
+          "a": "甲",
+          "c": "乙",
+          "i": "丙"
+        },
+        "resources": [
+          {
+            "id": "res1",
+            "name": "样张",
+            "owner": "甲",
+            "ready": false
+          }
+        ],
+        "risk": "延期",
+        "mitigation": "先排草稿"
+      },
+      "subtasks": [
+        {
+          "id": "step1",
+          "text": "设计封面",
+          "done": false,
+          "waiting": false,
+          "duration": 1,
+          "owner": ""
+        },
+        {
+          "id": "step2",
+          "text": "核对数量",
+          "done": false,
+          "waiting": true,
+          "duration": 0.5,
+          "owner": "乙"
+        }
+      ]
+    }
+  ],
+  "singleBacklog": [
+    {
+      "id": "single1",
+      "title": "约时间",
+      "duration": 1,
+      "plan": {},
+      "subtasks": []
+    }
+  ],
+  "timeline": [
+    {
+      "id": "block1",
+      "title": "设计封面",
+      "parentLabel": "整理画册",
+      "startSlot": 2,
+      "durationSlots": 2,
+      "done": true,
+      "sourceType": "multiday",
+      "parentId": "m1",
+      "subtaskId": "step1"
+    },
+    {
+      "id": "block2",
+      "title": "归档",
+      "parentLabel": "",
+      "startSlot": 4,
+      "durationSlots": 1,
+      "done": false,
+      "sourceType": "inbox",
+      "parentId": null,
+      "subtaskId": null
+    }
+  ],
+  "focus": [
+    {
+      "id": "f1",
+      "text": "归档",
+      "done": false
+    }
+  ],
+  "doneList": [
+    {
+      "id": "done2",
+      "text": "设计封面 · 整理画册",
+      "duration": 1,
+      "time": "11:00",
+      "isUnplanned": false
+    }
+  ]
+}

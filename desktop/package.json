@@ -1,0 +1,18 @@
+{
+  "name": "clamday-desktop",
+  "version": "3.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "test": "node --test tests/*.test.js",
+    "test:ui": "node tests/browser.js",
+    "test:native": "node tests/native.js"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "2.13.1",
+    "playwright": "1.66.0",
+    "prettier": "3.10.2"
+  }
+}

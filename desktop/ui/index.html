@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>ClamDay · 静心日程</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <header>
+      <div class="brand"><img src="mark.svg" alt="" />ClamDay</div>
+      <span id="date"></span>
+      <nav id="tools"></nav>
+    </header>
+    <form id="quick">
+      <span id="plus"></span
+      ><input
+        id="entry"
+        aria-label="快速录入"
+        placeholder="记下想做的事…"
+        required
+        autocomplete="off"
+      /><kbd>⌘ K</kbd><button class="light" value="inbox">收集箱</button
+      ><button class="primary" value="today">加入今日</button>
+    </form>
+    <nav id="tabs"></nav>
+    <div id="alert" role="alert"></div>
+    <main data-tab="today">
+      <aside id="pool"></aside>
+      <section id="today"></section>
+      <aside id="axis"></aside>
+    </main>
+    <input id="import" type="file" accept=".json" hidden />
+    <dialog><form id="editor"></form></dialog>
+    <div role="status" id="toast"></div>
+    <script type="module" src="app.js"></script>
+  </body>
+</html>
