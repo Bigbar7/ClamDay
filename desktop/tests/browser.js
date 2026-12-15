@@ -480,6 +480,26 @@ try {
   );
   assert(clockOpacities.length >= 4);
   assert(clockOpacities.every((op) => op === "1"));
+  // 1b. At 1040x820 with fresh badge, "收集箱" heading stays single-line with no overflow
+  await page.setViewportSize({ width: 1040, height: 820 });
+  const inboxHeading = await page.evaluate(() => {
+    const h2 = document.querySelector("#inbox h2");
+    const textNode = [...h2.childNodes].find(
+      (n) => n.nodeType === Node.TEXT_NODE && n.textContent.trim() === "收集箱",
+    );
+    const range = document.createRange();
+    range.selectNodeContents(textNode);
+    const rects = [...range.getClientRects()];
+    return {
+      lineCount: rects.length,
+      height: rects[0] ? Math.round(rects[0].height) : 0,
+      overflow: h2.scrollWidth > h2.clientWidth + 1,
+    };
+  });
+  assert.equal(inboxHeading.lineCount, 1);
+  assert(inboxHeading.height > 0 && inboxHeading.height < 30);
+  assert.equal(inboxHeading.overflow, false);
+  await page.setViewportSize({ width: 1280, height: 820 });
   // 2. Inbox collapse/reopen clears fresh without TypeError (shadowing bug fix)
   assert.equal(await loc("#inbox .badge").count(), 1);
   await click("#inbox summary h2");
