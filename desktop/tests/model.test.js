@@ -13,12 +13,21 @@ import {
   resolve,
   schedule,
   suggest,
+  suggestSlot,
+  suggestSlots,
   today,
   toggle,
   toggleStar,
+  unschedule,
 } from "../ui/model.js";
 import { validate, convert } from "../ui/transfer.js";
-import { renderToday, fmt, waiting } from "../ui/view.js";
+import {
+  renderAxis,
+  renderToday,
+  layoutBlocks,
+  fmt,
+  waiting,
+} from "../ui/view.js";
 
 const legacy = JSON.parse(
   readFileSync(new URL("legacy.json", import.meta.url)),
@@ -61,41 +70,105 @@ test("reject malformed, unknown or inconsistent restore candidates", () => {
   s.tasks[0].steps[0].done = false;
   assert.throws(() => validate(s));
 });
-test("local date, exact quarter, seconds, last minute and midnight boundary", () => {
+test("local date, exact quarter, seconds, past backfill and midnight boundary", () => {
   const d = new Date(2026, 11, 31, 23, 45, 0);
   assert.equal(day(d), "2026-12-31");
   assert.equal(suggest(d), 1425);
   const s = blank(),
-    i = { date: day(d) };
+    i = { id: "i1", date: day(d) };
   s.items.push(i);
   schedule(s, i, 1425, 15, d);
   d.setSeconds(1);
   assert.equal(suggest(d), 1440);
-  assert.throws(() => schedule(s, i, 1425, 15, d), /过去/);
-  assert.throws(() => schedule(s, i, 1439, 2, d), /不足/);
+  // Manual backfill/edit of today's past slot is allowed
+  schedule(s, i, 1425, 15, d);
+  schedule(s, i, 540, 45, d);
+  assert.equal(i.start, 540);
+  assert.equal(i.len, 45);
+  assert.throws(() => schedule(s, i, 1430, 15, d), /超出当天/);
+  assert.throws(() => schedule(s, i, 600, 10, d), /至少为 15 分钟/);
+  assert.throws(() => schedule(s, i, -15, 15, d), /有效开始时间/);
   d.setMinutes(60);
   assert.equal(day(d), "2027-01-01");
   assert.throws(() => schedule(s, i, 10, 15, d), /日期/);
   assert.equal(today(s, day(d)).length, 0);
 });
-test("adjacent time blocks are legal, overlap and past are blocked", () => {
+test("adjacent time blocks and past backfill are legal, overlap and short len are blocked", () => {
   const s = blank(),
     now = new Date(2026, 5, 1, 9, 12);
-  const a = { date: day(now) },
-    b = { date: day(now) };
+  const a = { id: "a", date: day(now) },
+    b = { id: "b", date: day(now) };
   s.items = [a, b];
   assert.equal(suggest(now), 555);
   schedule(s, a, 600, 15, now);
   schedule(s, b, 615, 15, now);
   assert.throws(() => schedule(s, b, 614, 20, now), /重叠/);
-  assert.throws(() => schedule(s, a, 550, 10, now), /过去/);
+  assert.throws(() => schedule(s, a, 550, 10, now), /15 分钟/);
+  // Past slot backfill and in-progress extension succeed
+  schedule(s, a, 510, 30, now);
+  assert.equal(a.start, 510);
+  assert.equal(a.len, 30);
   assert.equal(b.start, 615);
-  assert.equal(a.start, 600);
   assert.deepEqual([60, 105, 330].map(fmt), [
     "1小时",
     "1小时45分",
     "5小时30分",
   ]);
+});
+test("suggestSlots skips occupied ranges, stays future-only, and handles late-night empty", () => {
+  const s = blank();
+  const now = new Date(2026, 11, 14, 9, 20, 0);
+  const d = day(now);
+  s.items = [
+    { id: "b1", date: d, title: "早会", start: 570, len: 60 }, // 09:30-10:30
+    { id: "b2", date: d, title: "评审", start: 630, len: 20 }, // 10:30-10:50
+  ];
+  // Rounded up from 10:50 -> 11:00 (660)
+  const slots30 = suggestSlots(s, 30, now, 3);
+  assert.deepEqual(slots30, [660, 690, 720]);
+  assert.equal(suggestSlot(s, 30, now), 660);
+  // Excluding b1 frees 09:30-10:30
+  assert.deepEqual(suggestSlots(s, 30, now, 3, "b1"), [570, 600, 660]);
+  // Late night: 23:40 with 30m has no future slot
+  const late = new Date(2026, 11, 14, 23, 40, 0);
+  assert.deepEqual(suggestSlots(s, 30, late, 3), []);
+  // Late night: 23:30 with 15m gets 23:30 and 23:45
+  const nearEnd = new Date(2026, 11, 14, 23, 30, 0);
+  assert.deepEqual(suggestSlots(s, 15, nearEnd, 3), [1410, 1425]);
+});
+test("unschedule backfills missing est and preserves existing est", () => {
+  const withoutEst = { id: "x", title: "A", start: 600, len: 45 };
+  unschedule(withoutEst);
+  assert.equal(withoutEst.start, null);
+  assert.equal(withoutEst.len, null);
+  assert.equal(withoutEst.est, 45);
+  const withEst = { id: "y", title: "B", est: 30, start: 660, len: 60 };
+  unschedule(withEst);
+  assert.equal(withEst.start, null);
+  assert.equal(withEst.len, null);
+  assert.equal(withEst.est, 30);
+});
+test("layoutBlocks computes overlap lanes and renderAxis outputs proportional metrics", () => {
+  const blocks = [
+    { id: "a", title: "A", start: 600, len: 120 },
+    { id: "b", title: "B", start: 630, len: 60 },
+    { id: "c", title: "C", start: 660, len: 60 },
+    { id: "d", title: "D", start: 780, len: 30 },
+  ];
+  const laid = layoutBlocks(blocks);
+  const byId = Object.fromEntries(laid.map((x) => [x.item.id, x]));
+  assert.equal(byId.a.cols, 3);
+  assert.equal(byId.b.cols, 3);
+  assert.equal(byId.c.cols, 3);
+  assert.equal(byId.a.overlapped, true);
+  assert.equal(byId.d.cols, 1);
+  assert.equal(byId.d.overlapped, false);
+  const s = { ...blank(), capacity: 120 };
+  const html = renderAxis(blocks, s, new Date(2026, 11, 14, 10, 15, 0));
+  assert.match(html, /now-line/);
+  assert.match(html, /axis-past/);
+  assert.match(html, /超出 2小时30分/);
+  assert.match(html, /与其他安排时段重叠/);
 });
 test("only chosen steps enter today, done and undo share progress but never finish project", () => {
   const s = blank(),

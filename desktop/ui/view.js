@@ -1,3 +1,5 @@
+import { minutes } from "./model.js";
+export const HOUR_HEIGHT = 80;
 export const escape = (v = "") =>
   String(v ?? "").replace(
     /[&<>"']/g,
@@ -96,8 +98,8 @@ export function row(i, focus = false) {
       : !i.done
         ? "未排时"
         : "";
-  return `<article class="entry ${i.done ? "done" : ""}">${check(i)}<button type="button" data-act="item" data-id="${escape(i.id)}" class="title"><b>${escape(i.title)}</b>${i.next ? "<em>→ " + escape(i.next) + "</em>" : ""}${meta.length || slot ? "<small>" + escape(meta.join(" · ")) + (slot && meta.length ? " · " : "") + slot + "</small>" : ""}</button>
-${!focus && !i.done ? small("schedule", i.id, "clock", "安排时间", "schedule " + (i.start != null ? "green" : "")) : i.done && !focus && !i.actual ? button("item", "填实耗", i.id, "green") : ""}
+  return `<article class="entry ${i.done ? "done" : ""}" data-id="${escape(i.id)}">${!i.done ? '<span class="drag-grip" aria-hidden="true"></span>' : ""}${check(i)}<button type="button" data-act="item" data-id="${escape(i.id)}" class="title"><b>${escape(i.title)}</b>${i.next ? "<em>→ " + escape(i.next) + "</em>" : ""}${meta.length || slot ? "<small>" + escape(meta.join(" · ")) + (slot && meta.length ? " · " : "") + slot + "</small>" : ""}</button>
+${!i.done ? small("schedule", i.id, "clock", i.start != null ? "修改排期" : "安排时间", "schedule " + (i.start != null ? "green" : "")) : !focus && !i.actual ? button("item", "填实耗", i.id, "green") : ""}
 ${i.extra ? "" : star(i)}</article>`;
 }
 export function waiting(s) {
@@ -172,30 +174,155 @@ ${open.map((i) => row(i)).join("") || empty(items.length ? "今日待办已清�
 <details open class="panel" id="waiting"><summary>${head("waiting", "等待跟进", waits.length)}</summary>
 ${waits.map((i) => `<article><div class="title">${escape(i.text)}<small>${escape(i.owner || i.parent)}</small></div>${button("resolve", "已就绪", i.id, "green")}</article>`).join("") || empty("没有需要跟进的事项。")}</details>`;
 }
-export function renderAxis(items, s) {
+export function layoutBlocks(blocks) {
+  const sorted = [...blocks].sort(
+    (a, b) =>
+      a.start - b.start ||
+      b.len - a.len ||
+      String(a.id).localeCompare(String(b.id)),
+  );
+  const clusters = [];
+  let cluster = [];
+  let clusterEnd = -1;
+  for (const b of sorted) {
+    if (!cluster.length || b.start < clusterEnd) {
+      cluster.push(b);
+      clusterEnd = Math.max(clusterEnd, b.start + b.len);
+    } else {
+      clusters.push(cluster);
+      cluster = [b];
+      clusterEnd = b.start + b.len;
+    }
+  }
+  if (cluster.length) clusters.push(cluster);
+  const positioned = [];
+  for (const group of clusters) {
+    const laneEnds = [];
+    const entries = [];
+    for (const item of group) {
+      let col = laneEnds.findIndex((end) => end <= item.start);
+      if (col < 0) {
+        col = laneEnds.length;
+        laneEnds.push(item.start + item.len);
+      } else {
+        laneEnds[col] = item.start + item.len;
+      }
+      entries.push({ item, col });
+    }
+    const cols = laneEnds.length;
+    for (const entry of entries) {
+      positioned.push({
+        item: entry.item,
+        col: entry.col,
+        cols,
+        overlapped: cols > 1,
+      });
+    }
+  }
+  return positioned;
+}
+export function renderAxis(items, s, now = new Date()) {
   const blocks = items
     .filter((i) => i.start != null)
     .sort((a, b) => a.start - b.start);
   const sum = blocks.reduce((a, i) => a + i.len, 0);
   const first = Math.min(9, ...blocks.map((i) => Math.floor(i.start / 60)));
-  const last = Math.max(
-    18,
-    ...blocks.map((i) => Math.ceil((i.start + i.len) / 60)),
+  const last = Math.min(
+    24,
+    Math.max(18, ...blocks.map((i) => Math.ceil((i.start + i.len) / 60))),
   );
-  let hours = "";
+  const totalHeight = (last - first) * HOUR_HEIGHT;
+  const nowMin = minutes(now);
+  const inRange = nowMin >= first * 60 && nowMin <= last * 60;
+  const nowTop = inRange
+    ? Math.round(((nowMin - first * 60) / 60) * HOUR_HEIGHT * 100) / 100
+    : null;
+  const pastHeight =
+    nowMin <= first * 60 ? 0 : nowMin >= last * 60 ? totalHeight : nowTop;
+
+  let times = "";
+  let slots = "";
   for (let h = first; h <= last; h++) {
-    hours += `<div class="hour"><time>${hh(h * 60)}</time><div>${blocks
-      .filter((i) => Math.floor(i.start / 60) === h)
-      .map(
-        (i) =>
-          `<article class="block ${i.done ? "done" : ""}">${check(i)}<button class="title" data-act="${i.done ? "item" : "schedule"}" data-id="${escape(i.id)}"><b>${escape(i.title)}</b><small class="range">${hh(i.start)}–${hh(i.start + i.len)}</small></button></article>`,
-      )
-      .join("")}</div></div>`;
+    times += `<time style="top:${(h - first) * HOUR_HEIGHT}px">${hh(h * 60)}</time>`;
+    if (h < last) {
+      slots += `<div class="hour-slot" data-hour="${h}"></div>`;
+    }
   }
+
+  const laidOut = layoutBlocks(blocks);
+  const blocksHtml = laidOut
+    .map(({ item: i, col, cols, overlapped }) => {
+      const top =
+        Math.round(((i.start - first * 60) / 60) * HOUR_HEIGHT * 100) / 100;
+      const height = Math.max(16, Math.round((i.len / 60) * HOUR_HEIGHT) - 2);
+      const tier =
+        i.len < 25
+          ? "block-xs"
+          : i.len < 30
+            ? "block-sm-row"
+            : i.len < 45
+              ? "block-sm"
+              : i.len < 60
+                ? "block-md"
+                : i.len < 90
+                  ? "block-md block-lg"
+                  : "block-md block-lg block-xl";
+      const timeRange = `${hh(i.start)}–${hh(i.start + i.len)}`;
+      const fullTooltip = [
+        i.title,
+        `${timeRange}（${fmt(i.len)}）`,
+        i.parent || null,
+        overlapped ? "与其他安排时段重叠" : null,
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      const posStyle =
+        cols > 1
+          ? `top:${top}px;height:${height}px;width:calc((100% - ${(cols - 1) * 4}px) / ${cols});left:calc(${col} * ((100% - ${(cols - 1) * 4}px) / ${cols} + 4px));`
+          : `top:${top}px;height:${height}px;left:0;width:100%;`;
+      const starBadge = i.star
+        ? `<span class="block-star" aria-hidden="true">${icon("star")}</span>`
+        : "";
+      const isSingleRow = i.len < 30;
+      const isRegular = i.len >= 45;
+      const showParent = i.len >= 90 && i.parent;
+      const timeHtml = isRegular
+        ? `<small class="block-time"><span class="range">${timeRange}</span><span class="block-dur"> · ${fmt(i.len)}</span></small>`
+        : `<small class="range block-time">${timeRange}</small>`;
+      const classes = [
+        "block",
+        tier,
+        i.done ? "done" : "",
+        i.star ? "starred" : "",
+        overlapped ? "overlap" : "",
+        cols > 1 ? "multi-col" : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      return `<article class="${classes}" data-id="${escape(i.id)}" data-start="${i.start}" data-len="${i.len}" style="${posStyle}" title="${escape(fullTooltip)}">${check(i)}<button type="button" class="title" data-act="${i.done ? "item" : "schedule"}" data-id="${escape(i.id)}" title="${escape(fullTooltip)}"><b>${escape(i.title)}</b>${timeHtml}${showParent ? `<small class="block-parent">${escape(i.parent)}</small>` : ""}${isSingleRow ? starBadge : ""}</button>${!isSingleRow ? starBadge : ""}${!i.done ? `<div class="resize-handle" data-resize-id="${escape(i.id)}" aria-hidden="true"></div>` : ""}</article>`;
+    })
+    .join("");
+
+  const over = sum > s.capacity;
+  const statusText = over
+    ? "超出 " + fmt(sum - s.capacity)
+    : sum === s.capacity
+      ? "已排满"
+      : "余 " + (fmt(s.capacity - sum) || "0分钟");
+
   return `<div class="panel">${head("clock", "今日时间轴", null, button("capacity", "容量", "", "green"))}
-<small>已排 ${fmt(sum) || "0分钟"} / 建议 ${fmt(s.capacity)} <span class="range">· 余 ${fmt(Math.max(0, s.capacity - sum)) || "0分钟"}</span></small>
-<progress max="${s.capacity}" value="${sum}"></progress>
-${sum > s.capacity ? empty("超过建议容量，记得留点空白。") : ""}
-${!sum ? empty("点待办右侧的时钟，按需排时间。") : ""}
-<div>${button("pick", "从未排时待办挑选", "", "green", "plus")}</div><div class="hours">${hours}</div></div>`;
+<div class="capacity-meta"><span>已排 ${fmt(sum) || "0分钟"} / 建议 ${fmt(s.capacity)}</span><span class="range capacity-status ${over ? "over" : ""}">${statusText}</span></div>
+<progress class="${over ? "over" : ""}" max="${s.capacity}" value="${sum}"></progress>
+${over ? empty("超过建议容量，记得留点空白。") : ""}
+${!sum ? empty("点空白时段，或把待办拖到这里") : ""}
+<div>${button("pick", "从未排时待办挑选", "", "green", "plus")}</div>
+<div class="hours timeline" data-first="${first}" data-last="${last}" data-hour-height="${HOUR_HEIGHT}">
+<div class="axis-times" aria-hidden="true">${times}</div>
+<div class="axis-track" style="height:${totalHeight}px" data-first="${first}" data-last="${last}">
+<div class="axis-grid">${slots}</div>
+${pastHeight > 0 ? `<div class="axis-past" style="height:${pastHeight}px" aria-hidden="true"></div>` : ""}
+${nowTop != null ? `<div class="now-line" style="top:${nowTop}px" aria-hidden="true"></div>` : ""}
+<div class="axis-blocks">${blocksHtml}</div>
+<div class="axis-ghost" hidden></div>
+</div></div></div>`;
 }

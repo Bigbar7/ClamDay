@@ -16,6 +16,89 @@ export const minutes = (d) =>
   d.getSeconds() / 60 +
   d.getMilliseconds() / 60000;
 export const suggest = (d) => Math.ceil(minutes(d) / 15) * 15;
+export function hasOverlap(s, date, excludeId, start, len) {
+  return today(s, date).some(
+    (b) =>
+      (!excludeId || b.id !== excludeId) &&
+      b.start != null &&
+      start < b.start + b.len &&
+      start + len > b.start,
+  );
+}
+export function suggestSlots(
+  s,
+  len = 30,
+  now = new Date(),
+  count = 3,
+  excludeId = null,
+) {
+  const duration = Number.isInteger(len) && len >= 15 ? len : 30;
+  const ceil15 = (m) => Math.ceil(m / 15) * 15;
+  const startMin = ceil15(minutes(now));
+  if (count <= 0 || startMin + duration > 1440) return [];
+  const busy = today(s, day(now))
+    .filter(
+      (b) => (!excludeId || b.id !== excludeId) && b.start != null && b.len > 0,
+    )
+    .map((b) => [b.start, b.start + b.len])
+    .sort((a, b) => a[0] - b[0]);
+  const merged = [];
+  for (const [a, b] of busy) {
+    if (!merged.length || a > merged.at(-1)[1]) merged.push([a, b]);
+    else merged.at(-1)[1] = Math.max(merged.at(-1)[1], b);
+  }
+  const windows = [];
+  let cur = startMin;
+  for (const [a, b] of merged) {
+    if (b <= cur) continue;
+    if (a > cur) {
+      const s0 = ceil15(cur);
+      if (s0 + duration <= a) windows.push([s0, a]);
+    }
+    cur = Math.max(cur, ceil15(b));
+  }
+  if (cur < 1440) {
+    const s0 = ceil15(cur);
+    if (s0 + duration <= 1440) windows.push([s0, 1440]);
+  }
+  const slots = [];
+  const step = Math.max(30, ceil15(duration));
+  for (const [wStart, wEnd] of windows) {
+    for (
+      let t = wStart;
+      t + duration <= wEnd && slots.length < count;
+      t += step
+    ) {
+      slots.push(t);
+    }
+    if (slots.length >= count) break;
+  }
+  if (slots.length < count) {
+    const tightStep = ceil15(duration);
+    if (tightStep < step) {
+      for (const [wStart, wEnd] of windows) {
+        for (
+          let t = wStart;
+          t + duration <= wEnd && slots.length < count;
+          t += tightStep
+        ) {
+          if (
+            !slots.some(
+              (existing) => t < existing + duration && t + duration > existing,
+            )
+          ) {
+            slots.push(t);
+          }
+        }
+        if (slots.length >= count) break;
+      }
+      slots.sort((a, b) => a - b);
+    }
+  }
+  return slots;
+}
+export const suggestSlot = (s, len = 30, now = new Date(), excludeId = null) =>
+  suggestSlots(s, len, now, 1, excludeId)[0] ?? null;
 export const blank = () => ({
   version: 3,
   capacity: 330,
@@ -127,12 +210,13 @@ export function schedule(s, i, start, len, now = new Date()) {
     "日期或完成状态已变化，请重新选择",
   );
   requireThat(
-    Number.isInteger(start) && start >= minutes(now),
-    "该时段已过去，请改选未来时段或保持未排时。",
+    Number.isInteger(start) && start >= 0 && start < 1440,
+    "请选择当天的有效开始时间。",
   );
+  requireThat(Number.isInteger(len) && len >= 15, "计划时长至少为 15 分钟。");
   requireThat(
-    Number.isInteger(len) && len > 0 && start + len <= 1440,
-    "今天剩余时间不足，请缩短时长或保持未排时。",
+    start + len <= 1440,
+    "超出当天 24:00，请调整开始时间或缩短时长。",
   );
   requireThat(
     !today(s, i.date).some(
@@ -145,6 +229,10 @@ export function schedule(s, i, start, len, now = new Date()) {
     "与其他安排重叠，请改选时段。",
   );
   Object.assign(i, { start, len });
+}
+export function unschedule(i) {
+  if (!i.est && i.len) i.est = i.len;
+  i.start = i.len = null;
 }
 export function remove(s, i, back = false) {
   requireThat(!i.done || i.extra, "请先撤销完成");

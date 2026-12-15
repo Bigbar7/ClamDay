@@ -275,14 +275,29 @@ try {
   assert.equal((await db()).items[3].next, "带好取件码");
   await click(".schedule[data-id=i3]");
   await loc("input[name=start]").fill("08:30");
+  await page.waitForSelector(".past-tag");
+  assert.match(await loc("#sched-preview").innerText(), /补排过去时段/);
   await click("dialog .primary");
-  await shot("past", 420, 844);
-  assert.match(await loc("#error").innerText(), /已过去/);
+  assert.equal((await db()).items[3].start, 510);
+  await shot("past-backfill", 420, 844);
+  // Overlap validation error has NO reload button
+  await click(".schedule[data-id=i1]");
+  await loc("input[name=start]").fill("10:00");
+  await click("dialog .primary");
+  assert.match(await loc("#error").innerText(), /重叠/);
+  assert.equal(await loc('#error [data-act="reload"]').count(), 0);
   await esc();
+  // Unschedule backfills missing est and shows Toast
+  await click(".schedule[data-id=i3]");
+  await click('[data-act="unschedule"]');
+  assert.equal((await db()).items[3].start, null);
+  assert.equal((await db()).items[3].est, 30);
+  assert.match(await loc("#toast").innerText(), /已取消排期/);
   await page.clock.setFixedTime(new Date("2026-12-14T23:58:00+08:00"));
   await click(".schedule[data-id=i3]");
   await shot("late", 420, 844);
   assert.equal(await loc("input[name=start]").inputValue(), "");
+  assert.match(await loc("#sched-slots").innerText(), /今日剩余空闲不足/);
   await esc();
   await page.clock.setFixedTime(new Date("2026-12-15T09:02:00+08:00"));
   await page.evaluate(() => window.dispatchEvent(new Event("focus")));
@@ -454,6 +469,223 @@ try {
   assert((await db()).tasks.find((t) => t.id === project.id).closed);
   console.log(
     "PASS new multi-day task, scheduling, optional actual, waiting, manual finish",
+  );
+  // New schedule upgrade, proportional timeline, drag & resize regression tests
+  await page.clock.setFixedTime(new Date("2026-12-14T09:20:00+08:00"));
+  await page.setViewportSize({ width: 1280, height: 820 });
+  await reset();
+  // 1. Always-visible clocks (regular + focus) without hover
+  const clockOpacities = await loc("#today .entry .schedule").evaluateAll(
+    (els) => els.map((el) => getComputedStyle(el).opacity),
+  );
+  assert(clockOpacities.length >= 4);
+  assert(clockOpacities.every((op) => op === "1"));
+  // 2. Inbox collapse/reopen clears fresh without TypeError (shadowing bug fix)
+  assert.equal(await loc("#inbox .badge").count(), 1);
+  await click("#inbox summary h2");
+  await loc("#inbox:not([open])").waitFor();
+  await click("#inbox summary h2");
+  await loc("#inbox .badge").waitFor({ state: "detached" });
+  // 3. Item dialog dirty -> click schedule silently saves and opens scheduleDialog
+  await click('#today .entry[data-id="i3"] .title');
+  await loc("dialog input[name=title]").fill("取回冲洗好的胶卷（加急）");
+  await loc("dialog input[name=est]").fill("45");
+  await click('dialog [data-act="schedule"]');
+  assert.match(
+    await loc(".sched-target").innerText(),
+    /取回冲洗好的胶卷（加急）/,
+  );
+  assert.equal(await loc("dialog input[name=len]").inputValue(), "45");
+  assert.equal((await db()).items[3].est, 45);
+  // Free slot chips avoid 10:00-10:45 and stay in the future (>= 09:30)
+  const slotTexts = await loc("#sched-slots .chip").allInnerTexts();
+  assert(slotTexts.length >= 2);
+  assert(slotTexts.every((t) => !t.startsWith("10:00")));
+  // Duration chip click updates len and preview
+  await click('#sched-durs [data-dur="60"]');
+  assert.equal(await loc("dialog input[name=len]").inputValue(), "60");
+  assert.match(await loc("#sched-preview").innerText(), /1小时/);
+  await esc();
+  // 4. Proportional timeline pixel metrics & lane layout
+  await seed(() => {
+    const s = window.db.data;
+    s.capacity = 300;
+    s.items = [
+      { id: "m15a", date: "2026-12-14", title: "15分块A", start: 540, len: 15 },
+      { id: "m15b", date: "2026-12-14", title: "15分块B", start: 555, len: 15 },
+      {
+        id: "m15c",
+        date: "2026-12-14",
+        title: "空隙后15分",
+        start: 585,
+        len: 15,
+      },
+      {
+        id: "m30",
+        date: "2026-12-14",
+        title: "半小时焦点块",
+        start: 600,
+        len: 30,
+        star: true,
+      },
+      {
+        id: "m180",
+        date: "2026-12-14",
+        title: "三小时深度工作",
+        parent: "冬季刊",
+        start: 660,
+        len: 180,
+      },
+      {
+        id: "mdone",
+        date: "2026-12-14",
+        title: "已完成日程",
+        start: 840,
+        len: 60,
+        done: true,
+        time: "15:00",
+      },
+      { id: "u1", date: "2026-12-14", title: "待拖入的事项", est: 30 },
+    ];
+  });
+  const metrics = await page.evaluate(() => {
+    const track = document
+      .querySelector("#axis .axis-track")
+      .getBoundingClientRect();
+    const byId = {};
+    for (const el of document.querySelectorAll("#axis .block")) {
+      const r = el.getBoundingClientRect();
+      const cs = getComputedStyle(el);
+      byId[el.dataset.id] = {
+        top: Math.round(r.top - track.top),
+        height: Math.round(r.height),
+        borderTopWidth: cs.borderTopWidth,
+        bg: cs.backgroundColor,
+        hasStar: Boolean(el.querySelector(".block-star svg")),
+      };
+    }
+    return {
+      byId,
+      hasNowLine: Boolean(document.querySelector("#axis .now-line")),
+      hasPast: Boolean(document.querySelector("#axis .axis-past")),
+      capText: document.querySelector("#axis .capacity-meta").innerText,
+      overProgress: document
+        .querySelector("#axis progress")
+        .classList.contains("over"),
+    };
+  });
+  assert.equal(metrics.byId.m15a.top, 0);
+  assert.equal(metrics.byId.m15a.height, 18);
+  assert.equal(metrics.byId.m15b.top, 20);
+  assert.equal(metrics.byId.m15b.height, 18);
+  assert.equal(metrics.byId.m15c.top, 60); // 20px real blank gap for 09:30-09:45!
+  assert.equal(metrics.byId.m30.top, 80);
+  assert.equal(metrics.byId.m30.height, 38);
+  assert.equal(metrics.byId.m30.hasStar, true);
+  assert.equal(metrics.byId.m180.top, 160);
+  assert.equal(metrics.byId.m180.height, 238);
+  assert.equal(metrics.byId.mdone.bg, "rgb(242, 243, 239)");
+  for (const m of Object.values(metrics.byId))
+    assert.equal(m.borderTopWidth, "0px");
+  assert.equal(metrics.hasNowLine, true);
+  assert.equal(metrics.hasPast, true);
+  assert.match(metrics.capText, /超出 15分钟/);
+  assert.equal(metrics.overProgress, true);
+  // 5. Drag unscheduled todo onto timeline (valid drop at 15:00 = 900)
+  await loc("#axis").evaluate((el) => (el.scrollTop = 180));
+  const entryBox = await loc(
+    '#today .entry[data-id="u1"] .title',
+  ).boundingBox();
+  let trackBox = await loc("#axis .axis-track").boundingBox();
+  await page.mouse.move(entryBox.x + 20, entryBox.y + entryBox.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(trackBox.x + 60, trackBox.y + 480, { steps: 10 }); // 15:00
+  assert.equal(await loc(".drag-chip").count(), 1);
+  assert.equal(await loc("#axis .axis-ghost.valid").count(), 1);
+  await page.mouse.up();
+  await loc('#axis .block[data-id="u1"]').waitFor();
+  assert.equal((await db()).items.find((x) => x.id === "u1").start, 900);
+  assert.equal((await db()).items.find((x) => x.id === "u1").len, 30);
+  // 6. Drag scheduled block onto occupied slot (conflict -> red ghost -> reset + toast)
+  await loc("#axis").evaluate((el) => (el.scrollTop = 180));
+  trackBox = await loc("#axis .axis-track").boundingBox();
+  const u1Block = await loc('#axis .block[data-id="u1"]').boundingBox();
+  await page.mouse.move(u1Block.x + 30, u1Block.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(u1Block.x + 30, trackBox.y + 200, { steps: 8 }); // overlaps m180 (11:00-14:00)
+  assert.equal(await loc("#axis .axis-ghost.invalid").count(), 1);
+  assert.match(await loc("#axis .axis-ghost.invalid").innerText(), /时段重叠/);
+  await page.mouse.up();
+  assert.equal((await db()).items.find((x) => x.id === "u1").start, 900);
+  assert.match(await loc("#toast").innerText(), /重叠/);
+  // 7. Drag scheduled block + Esc cancels cleanly
+  await page.mouse.move(u1Block.x + 30, u1Block.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(u1Block.x + 30, trackBox.y + 560, { steps: 6 }); // 16:00
+  assert.equal(await loc("#axis .axis-ghost.valid").count(), 1);
+  await esc();
+  await page.mouse.up();
+  assert.equal((await db()).items.find((x) => x.id === "u1").start, 900);
+  // 8. Bottom-edge resize handle increases duration by 30m (30m -> 60m)
+  const resizeBox = await loc(
+    '#axis .block[data-id="u1"] .resize-handle',
+  ).boundingBox();
+  await page.mouse.move(
+    resizeBox.x + resizeBox.width / 2,
+    resizeBox.y + resizeBox.height / 2,
+  );
+  await page.mouse.down();
+  await page.mouse.move(
+    resizeBox.x + resizeBox.width / 2,
+    trackBox.y + 560, // 16:00 -> 60m
+    { steps: 8 },
+  );
+  assert.match(await loc("#axis .axis-ghost.valid").innerText(), /15:00–16:00/);
+  await page.mouse.up();
+  assert.equal((await db()).items.find((x) => x.id === "u1").len, 60);
+  // 9. Click empty timeline track when no unscheduled todos -> inline new todo creation
+  await loc("#axis").evaluate((el) => (el.scrollTop = 260));
+  trackBox = await loc("#axis .axis-track").boundingBox();
+  await page.mouse.click(trackBox.x + 60, trackBox.y + 600); // 16:30
+  await page.waitForSelector("dialog[open]");
+  await loc("dialog input[name=newTitle]").fill("临时补排复核");
+  await click("dialog .primary");
+  const created = (await db()).items.find((x) => x.title === "临时补排复核");
+  assert(created && created.start === 990 && created.len === 30);
+  // 10. Narrow screen (390x844): clocks visible, free slots shown, click empty track opens dialog, drag disabled
+  await page.setViewportSize({ width: 390, height: 844 });
+  await tab("axis");
+  await loc("#axis").evaluate((el) => (el.scrollTop = 200));
+  const narrowBlock = await loc('#axis .block[data-id="u1"]').boundingBox();
+  await page.mouse.move(narrowBlock.x + 30, narrowBlock.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(narrowBlock.x + 30, narrowBlock.y + 60, { steps: 6 });
+  assert.equal(await loc("#axis .axis-ghost:not([hidden])").count(), 0);
+  await page.mouse.up();
+  if (await loc("dialog[open]").count()) await esc();
+  await loc("#axis").evaluate((el) => (el.scrollTop = 380));
+  const narrowTrack = await loc("#axis .axis-track").boundingBox();
+  await page.mouse.click(narrowTrack.x + 60, narrowTrack.y + 680); // 17:30
+  await page.waitForSelector("dialog[open]");
+  assert.equal(await loc("dialog input[name=start]").inputValue(), "17:30");
+  await esc();
+  await page.setViewportSize({ width: 1280, height: 820 });
+  // 11. Imported overlapping blocks render side-by-side in separate columns
+  await seed(() => {
+    window.db.data.items = [
+      { id: "ov1", date: "2026-12-14", title: "重叠A", start: 600, len: 120 },
+      { id: "ov2", date: "2026-12-14", title: "重叠B", start: 630, len: 60 },
+      { id: "ov3", date: "2026-12-14", title: "重叠C", start: 660, len: 60 },
+    ];
+  });
+  const ovRects = await loc("#axis .block.overlap").evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect()),
+  );
+  assert.equal(ovRects.length, 3);
+  assert(ovRects[0].right <= ovRects[1].left + 1);
+  assert(ovRects[1].right <= ovRects[2].left + 1);
+  console.log(
+    "PASS always-visible clocks, inbox reopen, dirty item->schedule, proportional axis, drag/conflict/Esc/resize, empty click create, overlap lanes",
   );
   await page.goto(url + "/capture.html");
   await loc("input").fill("明天带上手写的采访提纲");

@@ -1,4 +1,5 @@
 import {
+  HOUR_HEIGHT,
   icon,
   button,
   small,
@@ -21,15 +22,45 @@ import {
   carry,
   toggle,
   toggleStar,
-  suggest,
+  minutes,
+  suggestSlots,
   schedule,
+  unschedule,
   remove,
   resolve,
   requireThat,
   parseStep,
 } from "./model.js";
+import { initTimelineDrag } from "./drag.js";
 import { convert, summary } from "./transfer.js";
-import { invoke, read, write, message } from "./bridge.js";
+import {
+  invoke as rawInvoke,
+  read as rawRead,
+  write as rawWrite,
+  message,
+} from "./bridge.js";
+const markReloadable = (e) => {
+  if (e === "CONFLICT" || e === "DATE_CHANGED") return e;
+  if (e && typeof e === "object") {
+    e.reloadable = true;
+    return e;
+  }
+  const err = Error(String(e));
+  err.reloadable = true;
+  return err;
+};
+const invoke = (name, args) =>
+  rawInvoke(name, args).catch((e) => {
+    throw markReloadable(e);
+  });
+const read = () =>
+  rawRead().catch((e) => {
+    throw markReloadable(e);
+  });
+const write = (expected, data, restore = false, date = day()) =>
+  rawWrite(expected, data, restore, date).catch((e) => {
+    throw markReloadable(e);
+  });
 const $ = (s) => document.querySelector(s);
 const dialog = $("dialog"),
   editor = $("#editor");
@@ -40,7 +71,11 @@ let s,
   prompt,
   busy = false,
   toastTimer,
-  backupList = [];
+  backupList = [],
+  currentDialog = null,
+  currentItemId = null,
+  highlightBlockId = null,
+  lastNowMinute = -1;
 const main = $("main");
 const collapsed = new Set();
 const status = (msg = "") => {
@@ -53,7 +88,13 @@ let dialogDirty = false;
 function error(e) {
   errorSequence++;
   status();
-  const html = esc(message(e)) + button("reload", "刷新");
+  const msg = message(e);
+  const reloadable =
+    e === "CONFLICT" ||
+    e === "DATE_CHANGED" ||
+    Boolean(e?.reloadable) ||
+    /请刷新/.test(msg);
+  const html = esc(msg) + (reloadable ? button("reload", "刷新") : "");
   if (dialog.open) $("#error").innerHTML = html;
   else $("#alert").innerHTML = html;
 }
@@ -68,6 +109,7 @@ function guard(fn) {
 }
 function render() {
   const now = new Date();
+  lastNowMinute = now.getHours() * 60 + now.getMinutes();
   date = day(now);
   const items = today(s, date);
   const drafts = [...document.querySelectorAll("main form input")].map((x) => [
@@ -75,12 +117,12 @@ function render() {
     x.value,
   ]);
   const active = document.activeElement;
-  const activeLabel = active.matches("main input")
+  const activeLabel = active?.matches("main input")
     ? active.getAttribute("aria-label")
     : null;
-  const action = active.dataset.act,
-    id = active.dataset.id,
-    scope = active.closest(".focus,#axis,#pool,#today,#tabs");
+  const activeAct = active?.dataset?.act,
+    activeId = active?.dataset?.id,
+    scope = active?.closest(".focus,#axis,#pool,#today,#tabs");
   $("#date").textContent = now.toLocaleDateString("zh-CN", {
     month: "long",
     day: "numeric",
@@ -118,7 +160,7 @@ function render() {
     .join("");
   $("#pool").innerHTML = renderPool(s, date);
   $("#today").innerHTML = renderToday(items, s, date, prompt);
-  $("#axis").innerHTML = renderAxis(items, s);
+  $("#axis").innerHTML = renderAxis(items, s, now);
   for (const x of document.querySelectorAll("main details")) {
     x.open = !collapsed.has(x.id);
     x.ontoggle = guard(() => {
@@ -143,13 +185,26 @@ function render() {
     main
       .querySelector('[aria-label="' + activeLabel + '"]')
       ?.focus({ preventScroll: true });
-  if (scope && action) {
+  if (scope && activeAct) {
     const root = scope.classList.contains("focus") ? $(".focus") : scope;
     const match = [...root.querySelectorAll("button")].find(
-      (b) => b.dataset.act === action && b.dataset.id === id,
+      (b) => b.dataset.act === activeAct && b.dataset.id === activeId,
     );
     match?.focus({ preventScroll: true });
   }
+}
+function focusScheduledBlock(id) {
+  const el = document.querySelector(
+    `#axis .block[data-id="${CSS.escape(id)}"]`,
+  );
+  if (!el) return;
+  if (el.offsetParent !== null) {
+    el.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  }
+  el.classList.remove("just-scheduled");
+  void el.offsetWidth;
+  el.classList.add("just-scheduled");
+  setTimeout(() => el.classList.remove("just-scheduled"), 1250);
 }
 async function refresh(force = false) {
   if (busy || (!force && dialog.open)) return;
@@ -173,7 +228,7 @@ async function refresh(force = false) {
   rev = snapshot.rev;
   render();
 }
-async function change(edit, notice = "", restore = false) {
+async function change(edit, notice = "", restore = false, keepDialog = false) {
   if (busy) return;
   if (day() !== date) throw "DATE_CHANGED";
   const sequence = errorSequence;
@@ -185,11 +240,16 @@ async function change(edit, notice = "", restore = false) {
     const result = await write(rev, next, restore, date);
     rev = result;
     s = next;
-    if (dialog.open) dialog.close();
+    if (!keepDialog && dialog.open) dialog.close();
     if (sequence === errorSequence) $("#alert").textContent = "";
     prompt = null;
     if (typeof after === "function") after();
     render();
+    if (highlightBlockId) {
+      const targetId = highlightBlockId;
+      highlightBlockId = null;
+      focusScheduledBlock(targetId);
+    }
     if (prompt) $("#next input")?.focus();
     if (sequence === errorSequence) status(notice);
   } finally {
@@ -207,19 +267,26 @@ const mins = (label, name, value = "", required = false) =>
   );
 const area = (label, name, value = "", rows = 3) =>
   `<label>${label}<textarea name="${name}" rows="${rows}">${esc(value)}</textarea></label>`;
-function modal(title, html, fn, ok = "保存") {
+function modal(title, html, fn, ok = "保存", opts = {}) {
   status();
   dialogDirty = false;
   submit = fn;
-  editor.innerHTML = `<h2>${esc(title)}<span class="push"></span>${small("close", "", "close", "关闭")}</h2>${html}<div id="error" role="alert"></div>${fn ? `<div class="bar dialog-actions">${button("close", "取消")}<button class="primary">${ok}</button></div>` : ""}`;
+  currentDialog = opts.kind || null;
+  currentItemId = opts.itemId || null;
+  dialog.className = opts.cls || "";
+  editor.innerHTML = `<h2>${esc(title)}<span class="push"></span>${small("close", "", "close", "关闭")}</h2>${html}<div id="error" role="alert"></div>${fn ? `<div class="bar dialog-actions">${opts.leftAction ? `<span class="dialog-left">${opts.leftAction}</span>` : ""}${button("close", "取消")}<button class="primary">${ok}</button></div>` : ""}`;
   if (!dialog.open) dialog.showModal();
   dialog.scrollTop = 0;
-  editor
-    .querySelector("input:not([type=file]),textarea")
-    ?.focus({ preventScroll: true });
+  if (!opts.skipAutoFocus) {
+    editor
+      .querySelector("input:not([type=file]),textarea")
+      ?.focus({ preventScroll: true });
+  }
 }
 editor.addEventListener("input", () => {
   dialogDirty = true;
+  const errEl = $("#error");
+  if (errEl && errEl.innerHTML) errEl.innerHTML = "";
 });
 editor.onsubmit = guard(async (e) => {
   e.preventDefault();
@@ -232,53 +299,236 @@ const get = (list, id) => {
   requireThat(i, "条目已变化，请刷新");
   return i;
 };
+function applyItemForm(n, id, f) {
+  requireThat(f.title, "请填入内容");
+  const est = f.est ? Number(f.est) : null;
+  requireThat(
+    est == null || (Number.isInteger(est) && est >= 1 && est <= 1440),
+    "预计分钟应在 1 至 1440 之间",
+  );
+  const actual = f.actual ? Number(f.actual) : null;
+  requireThat(
+    actual == null ||
+      (Number.isInteger(actual) && actual >= 1 && actual <= 1440),
+    "实际耗时应在 1 至 1440 之间",
+  );
+  const x = get(n.items, id);
+  Object.assign(x, {
+    title: f.title,
+    est,
+    actual,
+    next: f.next,
+  });
+  const t = find(n.tasks, x.task);
+  if (t) {
+    if (x.step)
+      Object.assign(get(t.steps, x.step), { text: x.title, est: x.est });
+    else Object.assign(t, { title: x.title, est: x.est });
+  }
+}
 function itemDialog(i) {
+  const scheduledInfo =
+    i.start != null
+      ? `<p class="item-schedule-meta">已排时段：<span class="range">${hh(i.start)}–${hh(i.start + i.len)}</span>（${fmt(i.len)}）</p>`
+      : "";
   modal(
     i.extra ? "计划外完成" : "今日行动",
     field("内容", "title", i.title, "required") +
       (i.parent ? "<p>" + esc(i.parent) + "</p>" : "") +
+      scheduledInfo +
       (!i.step && !i.extra ? field("下一步（选填）", "next", i.next) : "") +
       (!i.extra ? mins("预计分钟（选填）", "est", i.est) : "") +
       (i.done ? mins("实际耗时 · 分钟（选填）", "actual", i.actual) : "") +
-      `<div class="bar">${!i.done && i.date === date ? button("schedule", "安排时间", i.id, "light", "clock") : ""}${!i.done ? button("back", "退回任务池", i.id) : ""}${!i.done || i.extra ? button("remove", "移除", i.id, "danger") : ""}</div>`,
-    (f) =>
-      change((n) => {
-        requireThat(f.title, "请填入内容");
-        const x = get(n.items, i.id);
-        Object.assign(x, {
-          title: f.title,
-          est: +f.est || null,
-          actual: +f.actual || null,
-          next: f.next,
-        });
-        const t = find(n.tasks, x.task);
-        if (t) {
-          if (x.step)
-            Object.assign(get(t.steps, x.step), { text: x.title, est: x.est });
-          else Object.assign(t, { title: x.title, est: x.est });
-        }
-      }),
+      `<div class="bar">${!i.done && i.date === date ? button("schedule", i.start != null ? "修改排期" : "安排时间", i.id, "light", "clock") : ""}${!i.done ? button("back", "退回任务池", i.id) : ""}${!i.done || i.extra ? button("remove", "移除", i.id, "danger") : ""}</div>`,
+    (f) => change((n) => applyItemForm(n, i.id, f)),
+    "保存",
+    { kind: "item", itemId: i.id },
   );
 }
-function scheduleDialog(i) {
-  const start = suggest(new Date());
-  const late = start >= 1440;
-  const length = i.len || i.est || 30;
+const DURATION_PRESETS = [
+  [15, "15分"],
+  [30, "30分"],
+  [45, "45分"],
+  [60, "1小时"],
+  [90, "1.5小时"],
+  [120, "2小时"],
+];
+function parseHHMM(v) {
+  if (!/^\d{2}:\d{2}$/.test(v || "")) return null;
+  const [h, m] = v.split(":").map(Number);
+  if (h < 0 || h > 23 || m < 0 || m > 59) return null;
+  return h * 60 + m;
+}
+function scheduleDialog(i, opts = {}) {
+  const now = new Date();
+  const isEditing = Boolean(i && i.start != null);
+  const unscheduledPool = !i
+    ? today(s, date).filter((x) => !x.done && x.start == null)
+    : [];
+  const createNewMode = !i && unscheduledPool.length === 0;
+  let selectedId = i
+    ? i.id
+    : unscheduledPool.length === 1
+      ? unscheduledPool[0].id
+      : null;
+  const selectedItem = () => (selectedId ? find(s.items, selectedId) : null);
+  const initItem = selectedItem();
+  const initLen = Math.max(15, initItem?.len || initItem?.est || 30);
+  const initSlots = suggestSlots(s, initLen, now, 3, selectedId);
+  const initStartMin =
+    opts.start != null
+      ? opts.start
+      : initItem?.start != null
+        ? initItem.start
+        : (initSlots[0] ?? null);
+  const initStartVal = initStartMin != null ? hh(initStartMin) : "";
+
+  const targetHtml = i
+    ? `<div class="sched-target">${i.star ? `<span class="gold">${icon("star")}</span>` : ""}<div class="sched-target-text"><b>${esc(i.title)}</b>${i.parent ? `<small>${esc(i.parent)}</small>` : ""}</div></div>`
+    : createNewMode
+      ? field(
+          "新建今日待办",
+          "newTitle",
+          "",
+          'placeholder="新建今日待办并排入此时段…" required autocomplete="off"',
+        )
+      : `<div class="sched-section"><span class="sched-label">选择待办</span><div class="pick-list" role="listbox" aria-label="选择待办">${unscheduledPool
+          .map(
+            (x) =>
+              `<button type="button" class="pick-item ${x.id === selectedId ? "selected" : ""}" data-pick-id="${esc(x.id)}" role="option" aria-selected="${x.id === selectedId}"><span class="pick-item-main">${x.star ? `<span class="gold">${icon("star")}</span>` : ""}<span class="pick-item-title"><b>${esc(x.title)}</b>${x.parent ? `<small>${esc(x.parent)}</small>` : ""}</span></span>${x.est ? `<span class="pick-item-est">${fmt(x.est)}</span>` : ""}</button>`,
+          )
+          .join("")}</div></div>`;
+
+  const bodyHtml = `${targetHtml}
+<div class="sched-section"><span class="sched-label">推荐空闲</span><div class="chip-row" id="sched-slots"></div></div>
+<div class="sched-row">
+  ${field("开始时间", "start", initStartVal, 'type="time" required')}
+  ${field("时长（分钟）", "len", initLen, 'type="number" min="15" max="1440" step="5" required')}
+</div>
+<div class="sched-preview" id="sched-preview"></div>
+<div class="sched-section"><span class="sched-label">常用时长</span><div class="chip-row" id="sched-durs">${DURATION_PRESETS.map(([m, label]) => `<button type="button" class="chip ${m === initLen ? "active" : ""}" data-dur="${m}">${label}</button>`).join("")}</div></div>`;
+
   modal(
-    "安排时间",
-    `<p>${esc(i.title)}</p>
-${late || start + length > 1440 ? '<p class="note">今天剩余时间不足。可保持未排时，明天再挑选。</p>' : start >= 1080 ? '<p class="note">已过常用工作时段，可另选今晚时间或保持未排时。</p>' : ""}
-<div class="bar">${field("今天开始", "start", i.start != null ? hh(i.start) : late ? "" : hh(start), 'type="time" required')}${mins("计划时长 · 分钟", "len", length, true)}</div>
-${i.start != null ? button("unschedule", "取消排期", i.id, "light") : button("close", "保持未排时", "", "light")}`,
+    isEditing ? "修改排期" : "安排时间",
+    bodyHtml,
     (f) => {
-      const [h, m] = f.start.split(":").map(Number);
-      return change(
-        (n) => schedule(n, get(n.items, i.id), h * 60 + m, +f.len),
-        "时间已安排",
-      );
+      const startMin = parseHHMM(f.start);
+      requireThat(startMin != null, "请选择有效的开始时间。");
+      const lenVal = Number(f.len);
+      if (createNewMode) {
+        requireThat(f.newTitle, "请填写待办内容");
+        return change((n) => {
+          const newId = collect(n, f.newTitle, true);
+          schedule(n, get(n.items, newId), startMin, lenVal);
+          return () => {
+            highlightBlockId = newId;
+          };
+        }, "时间已安排");
+      }
+      requireThat(selectedId, "请先选择一条待办");
+      const targetId = selectedId;
+      return change((n) => {
+        schedule(n, get(n.items, targetId), startMin, lenVal);
+        return () => {
+          highlightBlockId = targetId;
+        };
+      }, "时间已安排");
     },
     "确认排期",
+    {
+      cls: "schedule-modal",
+      kind: "schedule",
+      itemId: i?.id || null,
+      leftAction: isEditing
+        ? button("unschedule", "取消排期", i.id, "light")
+        : "",
+      skipAutoFocus: !createNewMode,
+    },
   );
+
+  const startInput = editor.elements.namedItem("start");
+  const lenInput = editor.elements.namedItem("len");
+  const slotsBox = editor.querySelector("#sched-slots");
+  const previewBox = editor.querySelector("#sched-preview");
+  const dursBox = editor.querySelector("#sched-durs");
+  const pickList = editor.querySelector(".pick-list");
+
+  function syncUI() {
+    const curStart = parseHHMM(startInput.value);
+    const rawLen = Number(lenInput.value);
+    const curLen = Number.isInteger(rawLen) && rawLen >= 15 ? rawLen : null;
+    const slotLen = curLen || 30;
+    const slots = suggestSlots(s, slotLen, new Date(), 3, selectedId);
+
+    if (slots.length) {
+      slotsBox.innerHTML = slots
+        .map(
+          (m) =>
+            `<button type="button" class="chip ${curStart === m ? "active" : ""}" data-slot="${m}">${hh(m)}–${hh(m + slotLen)}</button>`,
+        )
+        .join("");
+    } else {
+      slotsBox.innerHTML =
+        '<span class="sched-empty-slots">今日剩余空闲不足，可手动改选或补排</span>';
+    }
+
+    for (const btn of dursBox.querySelectorAll("[data-dur]")) {
+      btn.classList.toggle("active", Number(btn.dataset.dur) === rawLen);
+    }
+
+    if (curStart == null || !curLen) {
+      previewBox.className = "sched-preview";
+      previewBox.textContent = "预计时段：请选择开始时间与时长";
+    } else if (curStart + curLen > 1440) {
+      previewBox.className = "sched-preview warn";
+      previewBox.textContent = "预计时段：超出当天 24:00";
+    } else {
+      const curNowMin = Math.floor(minutes(new Date()));
+      const isPast = curStart < curNowMin;
+      previewBox.className = "sched-preview";
+      previewBox.innerHTML = `<span>预计时段：${hh(curStart)} — ${hh(curStart + curLen)}（${fmt(curLen)}）</span>${isPast ? '<span class="past-tag">补排过去时段</span>' : ""}`;
+    }
+  }
+
+  syncUI();
+
+  startInput.addEventListener("input", syncUI);
+  lenInput.addEventListener("input", syncUI);
+  slotsBox.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-slot]");
+    if (!btn) return;
+    startInput.value = hh(Number(btn.dataset.slot));
+    dialogDirty = true;
+    const errEl = $("#error");
+    if (errEl) errEl.innerHTML = "";
+    syncUI();
+  });
+  dursBox.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-dur]");
+    if (!btn) return;
+    lenInput.value = btn.dataset.dur;
+    dialogDirty = true;
+    const errEl = $("#error");
+    if (errEl) errEl.innerHTML = "";
+    syncUI();
+  });
+  if (pickList) {
+    pickList.addEventListener("click", (e) => {
+      const btn = e.target.closest("[data-pick-id]");
+      if (!btn) return;
+      selectedId = btn.dataset.pickId;
+      for (const el of pickList.querySelectorAll("[data-pick-id]")) {
+        const active = el.dataset.pickId === selectedId;
+        el.classList.toggle("selected", active);
+        el.setAttribute("aria-selected", String(active));
+      }
+      const chosen = find(s.items, selectedId);
+      lenInput.value = String(Math.max(15, chosen?.est || 30));
+      const errEl = $("#error");
+      if (errEl) errEl.innerHTML = "";
+      syncUI();
+    });
+  }
 }
 function showPreview(data, legacy = false, local = false) {
   modal(
@@ -549,7 +799,6 @@ async function action(a, id, el) {
       "finish",
       "back",
       "remove",
-      "schedule",
     ].includes(a)
   ) {
     throw Error("有未保存的编辑，请先保存或取消。");
@@ -593,11 +842,16 @@ async function action(a, id, el) {
     case "item":
       return itemDialog(item());
     case "schedule":
+      if (dialog.open && currentDialog === "item" && currentItemId === id) {
+        if (dialogDirty) {
+          const form = Object.fromEntries(new FormData(editor));
+          for (const k in form) form[k] = form[k].trim();
+          await change((n) => applyItemForm(n, id, form), "", false, true);
+        }
+      }
       return scheduleDialog(item());
     case "unschedule":
-      return editItem((_, i) => {
-        i.start = i.len = null;
-      });
+      return editItem((_, i) => unschedule(i), "已取消排期");
     case "check":
       return editItem((n, i) => toggle(n, i));
     case "star": {
@@ -630,18 +884,7 @@ async function action(a, id, el) {
     case "resolve":
       return change((n) => resolve(n, id));
     case "pick":
-      return modal(
-        "挑选未排时待办",
-        today(s)
-          .filter((i) => !i.done && i.start == null)
-          .map(
-            (i) =>
-              "<article>" +
-              button("schedule", i.title, i.id, "title", "clock") +
-              "</article>",
-          )
-          .join("") || "<p>暂无待安排的行动。</p>",
-      );
+      return scheduleDialog(null);
     case "capacity":
       return modal(
         "每日建议容量",
@@ -754,13 +997,50 @@ async function action(a, id, el) {
       );
   }
 }
+const dragCtrl = initTimelineDrag({
+  getState: () => s,
+  getDate: () => date,
+  isBusy: () => busy,
+  isDialogOpen: () => dialog.open,
+  onSchedule: (id, start, len) =>
+    guard(() =>
+      change((n) => {
+        schedule(n, get(n.items, id), start, len);
+        return () => {
+          highlightBlockId = id;
+        };
+      }, "时间已安排"),
+    )(),
+  onToast: (msg) => status(msg),
+});
 document.addEventListener(
   "click",
   guard((e) => {
     const el = e.target.closest("[data-act]");
-    if (!el) return;
-    e.preventDefault();
-    return action(el.dataset.act, el.dataset.id, el);
+    if (el) {
+      e.preventDefault();
+      return action(el.dataset.act, el.dataset.id, el);
+    }
+    const track = e.target.closest("#axis .axis-track");
+    if (
+      track &&
+      !e.target.closest(".block, button") &&
+      !dragCtrl.isClickSuppressed() &&
+      s &&
+      !busy &&
+      !dialog.open
+    ) {
+      const rect = track.getBoundingClientRect();
+      const first = Number(track.dataset.first);
+      const last = Number(track.dataset.last);
+      const relY = Math.max(0, Math.min(rect.height - 1, e.clientY - rect.top));
+      const rawMin = first * 60 + (relY / HOUR_HEIGHT) * 60;
+      const snapped = Math.max(
+        0,
+        Math.min(1425, Math.min(last * 60 - 15, Math.round(rawMin / 15) * 15)),
+      );
+      scheduleDialog(null, { start: snapped });
+    }
   }),
 );
 $("#quick").onsubmit = guard(async (e) => {
@@ -822,7 +1102,12 @@ document.addEventListener("keydown", (e) => {
 });
 dialog.addEventListener(
   "close",
-  guard(() => refresh()),
+  guard(() => {
+    currentDialog = null;
+    currentItemId = null;
+    dialog.className = "";
+    return refresh();
+  }),
 );
 window.addEventListener(
   "focus",
@@ -830,7 +1115,39 @@ window.addEventListener(
 );
 setInterval(
   guard(() => {
-    if (!document.hidden && s && day() !== date) return refresh();
+    if (!document.hidden && s) {
+      if (day() !== date) return refresh();
+      const now = new Date();
+      const m = now.getHours() * 60 + now.getMinutes();
+      if (
+        m !== lastNowMinute &&
+        !busy &&
+        !dialog.open &&
+        !dragCtrl.isActive()
+      ) {
+        lastNowMinute = m;
+        const track = document.querySelector("#axis .axis-track");
+        if (track) {
+          const first = Number(track.dataset.first);
+          const last = Number(track.dataset.last);
+          const nowMin = minutes(now);
+          const totalH = (last - first) * HOUR_HEIGHT;
+          const pastH =
+            nowMin <= first * 60
+              ? 0
+              : nowMin >= last * 60
+                ? totalH
+                : Math.round(((nowMin - first * 60) / 60) * HOUR_HEIGHT * 100) /
+                  100;
+          const pastEl = track.querySelector(".axis-past");
+          if (pastEl) pastEl.style.height = pastH + "px";
+          const lineEl = track.querySelector(".now-line");
+          if (lineEl && nowMin >= first * 60 && nowMin <= last * 60) {
+            lineEl.style.top = pastH + "px";
+          }
+        }
+      }
+    }
   }),
   5000,
 );
