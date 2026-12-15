@@ -151,17 +151,32 @@ fn show(app: &AppHandle, label: &str) {
         let _ = window.set_focus();
     }
 }
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn capture_drag_install(window: *mut std::ffi::c_void);
+    fn capture_drag_start();
+    fn capture_drag_clear();
+    fn capture_drag_uninstall();
+}
+
 #[tauri::command]
 fn drag_capture(window: tauri::WebviewWindow) -> Result<()> {
     if window.label() != "capture" {
         return Err("仅允许移动速记窗口".into());
     }
-    window.start_dragging().map_err(|e| e.to_string())
+    #[cfg(target_os = "macos")]
+    let result = window.run_on_main_thread(|| unsafe { capture_drag_start() });
+    #[cfg(not(target_os = "macos"))]
+    let result = window.start_dragging();
+    result.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
 fn dismiss(app: AppHandle) -> Result<()> {
     let window = app.get_webview_window("capture").ok_or("找不到速记窗口")?;
+    #[cfg(target_os = "macos")]
+    let _ = window.run_on_main_thread(|| unsafe { capture_drag_clear() });
     placement::flush(&app);
     window.hide().map_err(|e| e.to_string())?;
     if let Some(previous) = app.state::<Desktop>().previous.lock().unwrap().take() {
@@ -192,6 +207,12 @@ fn main() {
     let application = builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .setup(|app| {
+            #[cfg(target_os = "macos")]
+            if let Some(window) = app.get_webview_window("capture") {
+                // Setup and exit run on the AppKit thread. The monitor borrows
+                // this NSWindow weakly and never moves events across threads.
+                unsafe { capture_drag_install(window.ns_window()?) };
+            }
             #[cfg(not(feature = "native-smoke"))]
             let dir = app.path().app_data_dir()?;
             #[cfg(feature = "native-smoke")]
@@ -235,6 +256,10 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            #[cfg(target_os = "macos")]
+            if window.label() == "capture" && matches!(event, WindowEvent::Focused(false)) {
+                let _ = window.run_on_main_thread(|| unsafe { capture_drag_clear() });
+            }
             if window.label() == "capture"
                 && matches!(
                     event,
@@ -273,6 +298,10 @@ fn main() {
         app
     };
     application.run(|_app, _event| {
+        #[cfg(target_os = "macos")]
+        if matches!(_event, tauri::RunEvent::Exit) {
+            unsafe { capture_drag_uninstall() };
+        }
         if matches!(_event, tauri::RunEvent::ExitRequested { .. }) {
             placement::flush(_app);
         }

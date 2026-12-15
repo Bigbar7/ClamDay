@@ -40,6 +40,8 @@ macOS 用 `npm run build -- --bundles app` 构建，打开 `src-tauri/target/rel
 npm test
 npm run test:ui
 cargo test --release --locked --manifest-path src-tauri/Cargo.toml
+# 仅 macOS，使用测试对象检查原始按下事件的筛选、过期及单次消费，不创建窗口
+(bin=$(mktemp -d) && clang -fobjc-arc -fblocks -framework AppKit tests/capture_drag.m -o "$bin/check" && "$bin/check" && rm "$bin/check" && rmdir "$bin")
 npm run test:native
 ```
 

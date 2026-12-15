@@ -493,6 +493,7 @@ dependencies = [
 name = "clamday"
 version = "3.0.0"
 dependencies = [
+ "cc",
  "chrono",
  "objc2-app-kit",
  "rfd",
