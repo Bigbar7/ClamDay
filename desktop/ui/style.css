@@ -414,6 +414,17 @@ dialog [role="alert"]:not(:empty) {
 .capture {
   padding: 17px 18px 10px;
   background: var(--paper);
+  cursor: grab;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.capture img {
+  pointer-events: none;
+}
+.capture input {
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
 }
 .capture form {
   gap: 11px;
@@ -421,13 +432,28 @@ dialog [role="alert"]:not(:empty) {
   border-bottom: 1px solid var(--line);
 }
 .capture footer {
+  position: relative;
   justify-content: space-between;
   gap: 8px;
   padding-top: 8px;
 }
+.capture footer:not(:has([title]))::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 18px;
+  height: 12px;
+  background: radial-gradient(circle, #82968b 1.3px, transparent 1.6px) 0 0 /
+    6px 6px;
+}
 .capture footer span:first-child {
-  overflow: auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
+}
+.capture footer span:last-child {
+  flex: none;
 }
 @media (max-width: 1120px) {
   main {

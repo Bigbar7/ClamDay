@@ -35,18 +35,14 @@ fn wait(what: &str, mut condition: impl FnMut() -> bool) {
     panic!("timeout: {what}")
 }
 
-fn launch_capture(app: &AppHandle) {
+fn launch_capture(app: &AppHandle, tray: bool) {
     let handle = app.clone();
     app.run_on_main_thread(move || {
-        shortcut_action(&handle, ShortcutState::Pressed);
-        // Keep the test entirely within ClamDay.
-        let state = handle.state::<Desktop>();
-        let mut previous = state.previous.lock().unwrap();
-        #[cfg(target_os = "macos")]
-        if *previous == Some(std::process::id() as isize) {
-            return;
+        if tray {
+            menu_action(&handle, "capture");
+        } else {
+            shortcut_action(&handle, ShortcutState::Pressed);
         }
-        *previous = None;
     })
     .unwrap();
 }
@@ -76,14 +72,59 @@ fn exercise(app: &AppHandle) {
     let popup = app.get_webview_window("capture").unwrap();
     let state = app.state::<Desktop>();
     let snapshot = || state.access(|db| store::read(db)).unwrap();
-    assert!(state.shortcut, "global shortcut unavailable");
-    println!("PASS tray created and global shortcut registered");
+    assert!(!state.shortcut);
+    println!("PASS isolated handlers only, no tray, global shortcut or system focus");
+    assert!(drag_capture(main.clone()).is_err());
+    println!("PASS reject drag originating in main");
+    let location = || {
+        popup
+            .outer_position()
+            .unwrap()
+            .to_logical::<i32>(popup.scale_factor().unwrap())
+    };
+    let expected = directory().join("expected.json");
     wait("main WebView rendered", || {
         eval(&main, "!!document.querySelector('.focus')") == "true"
     });
     if std::env::var_os("CLAMDAY_SECOND_RUN").is_some() {
-        assert_eq!(snapshot().rev, 7);
-        assert_eq!(snapshot().data["inbox"][0]["text"], "隔离速记");
+        launch_capture(app, true);
+        wait("tray handler after restart", || popup.is_visible().unwrap());
+        let point: [i32; 2] = serde_json::from_slice(&std::fs::read(&expected).unwrap()).unwrap();
+        assert_eq!(location(), tauri::LogicalPosition::from(point));
+        println!("PASS restarted capture at {point:?}");
+        let stage = std::env::var("CLAMDAY_SECOND_RUN").unwrap();
+        let snapshot = snapshot();
+        let text = if stage == "verify" {
+            "明天继续"
+        } else {
+            "隔离速记"
+        };
+        assert_eq!(snapshot.rev, if stage == "verify" { 8 } else { 7 });
+        assert_eq!(snapshot.data["inbox"][0]["text"], text);
+        println!(
+            "PASS restart stage {stage} rev {} inbox {text}",
+            snapshot.rev
+        );
+        if stage == "verify" {
+            let screen = popup.primary_monitor().unwrap().unwrap();
+            let area = screen.work_area();
+            let top = area.position.to_logical::<i32>(screen.scale_factor());
+            let width = area.size.to_logical::<i32>(screen.scale_factor()).width;
+            let outside = tauri::LogicalPosition::new(top.x + width - 280, point[1]);
+            let edge = tauri::LogicalPosition::new(top.x + width - 490, point[1]);
+            popup.set_position(outside).unwrap();
+            assert_eq!(location(), outside);
+            popup.close().unwrap();
+            wait("native close hides capture", || {
+                !popup.is_visible().unwrap()
+            });
+            launch_capture(app, false);
+            wait("reopened clamped inside work area", || {
+                popup.is_visible().unwrap() && location() == edge
+            });
+            println!("PASS clipping {outside:?} -> {edge:?}");
+            return;
+        }
         assert_eq!(
             eval(
                 &main,
@@ -91,7 +132,43 @@ fn exercise(app: &AppHandle) {
             ),
             "true"
         );
-        println!("PASS process restart and persisted first-run actions");
+        let cancel = stage == "cancel";
+        let next = tauri::LogicalPosition::new(point[0] - 23, point[1] + 17);
+        std::fs::write(&expected, serde_json::to_vec(&[next.x, next.y]).unwrap()).unwrap();
+        popup.eval("const field=document.querySelector('input'); field.value='明天整理'; field.setSelectionRange(2,4)").unwrap();
+        let details = || {
+            eval(&popup, "[field===document.activeElement, field.value, field.selectionStart, field.selectionEnd]")
+        };
+        let before = details();
+        assert_eq!(before, r#"[true,"明天整理",2,4]"#);
+        let start = std::time::Instant::now();
+        popup.set_position(next).unwrap();
+        assert_eq!(location(), next);
+        let after = details();
+        assert_eq!(after, before);
+        println!("PASS native set_position {point:?} -> {next:?}, focus/text/selection {before} -> {after}");
+        popup
+            .eval("field.setRangeText('继续',field.selectionStart,field.selectionEnd,'end')")
+            .unwrap();
+        let edited = details();
+        assert_eq!(edited, r#"[true,"明天继续",4,4]"#);
+        println!("PASS continuation {edited}");
+        if cancel {
+            popup
+                .eval("document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))")
+                .unwrap();
+        } else {
+            // Untrusted keydown cannot trigger the browser's implicit submit.
+            popup.eval("field.form.requestSubmit()").unwrap();
+        }
+        while popup.is_visible().unwrap() {
+            assert!(start.elapsed() < Duration::from_secs(4));
+            thread::sleep(Duration::from_millis(2));
+        }
+        println!(
+            "PASS {stage} hidden, quit now at {:?} after move",
+            start.elapsed()
+        );
         return;
     }
     assert_eq!(snapshot().rev, 0);
@@ -104,25 +181,66 @@ fn exercise(app: &AppHandle) {
     assert_eq!(snapshot().data["items"][0]["title"], "测试行动");
     main.close().unwrap();
     wait("main close hides window", || !main.is_visible().unwrap());
-    launch_capture(app);
+    launch_capture(app, false);
     wait("capture shown without main", || {
         popup.is_visible().unwrap() && !main.is_visible().unwrap()
     });
-    println!(
-        "Capture input selected: {}",
+    wait("capture DOM autofocus", || {
         eval(
             &popup,
-            "document.activeElement===document.querySelector('input')"
-        )
-    );
+            "document.activeElement===document.querySelector('input')",
+        ) == "true"
+    });
+    let center = location();
+    let monitor = popup.primary_monitor().unwrap().unwrap();
+    let work = monitor.work_area();
+    let scale = monitor.scale_factor();
+    let origin = work.position.to_logical::<i32>(scale);
+    let size = work.size.to_logical::<i32>(scale);
+    println!("work {origin:?} {size:?}, scale {scale}, center {center:?}");
+    assert!((center.x - origin.x - (size.width - 490) / 2).abs() <= 1);
+    assert!((center.y - origin.y - (size.height - 108) / 2).abs() <= 1);
+    let origin = monitor.position().to_logical::<i32>(scale);
+    let moved = tauri::LogicalPosition::new(center.x - 61, center.y + 33);
+    popup.set_position(moved).unwrap();
+    wait("native set_position, not OS mouse", || location() == moved);
+    let pref = directory().join("capture-position.json");
+    wait("debounced move persisted", || {
+        std::fs::read(&pref)
+            .ok()
+            .and_then(|v| serde_json::from_slice::<Value>(&v).ok())
+            .is_some_and(|v| {
+                v["offset"]
+                    == serde_json::json!([
+                        f64::from(moved.x - origin.x),
+                        f64::from(moved.y - origin.y)
+                    ])
+            })
+    });
+    let last = tauri::LogicalPosition::new(center.x + 41, center.y - 22);
+    popup.set_position(last).unwrap();
+    wait("last move", || location() == last);
+    launch_capture(app, false);
+    assert_eq!(location(), last);
+    println!("PASS native positions {center:?} -> {moved:?} -> {last:?}");
+    std::fs::write(&expected, serde_json::to_vec(&[last.x, last.y]).unwrap()).unwrap();
     popup.eval("document.querySelector('input').value='隔离速记';document.querySelector('button').click()").unwrap();
     wait("capture saves then hides", || {
         snapshot().rev == 2 && !popup.is_visible().unwrap()
     });
     assert_eq!(snapshot().data["inbox"][0]["text"], "隔离速记");
     assert!(!main.is_visible().unwrap());
-    launch_capture(app);
-    wait("second capture", || popup.is_visible().unwrap());
+    launch_capture(app, true);
+    wait("tray handler reopens at final position", || {
+        popup.is_visible().unwrap() && location() == last
+    });
+    launch_capture(app, false);
+    thread::sleep(Duration::from_millis(450));
+    assert_eq!(location(), last);
+    println!(
+        "PASS repeated shortcut preserves position. {}",
+        std::fs::read_to_string(&pref).unwrap()
+    );
     popup.eval("document.querySelector('input').value='取消';document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))").unwrap();
     wait("synthetic Esc hides capture", || {
         !popup.is_visible().unwrap()
@@ -237,7 +355,22 @@ fn exercise(app: &AppHandle) {
     println!("PASS export round trip and protection, triggering quit handler");
 }
 
-pub fn start(app: AppHandle) {
+pub fn start(app: &tauri::App) {
+    #[cfg(target_os = "macos")]
+    for window in app.webview_windows().values() {
+        assert!(!window.is_visible().unwrap());
+        // SAFETY: setup runs on the main thread and owns both live NSWindows.
+        let native = unsafe {
+            &*window
+                .ns_window()
+                .unwrap()
+                .cast::<objc2_app_kit::NSWindow>()
+        };
+        native.setAlphaValue(0.0);
+        native.setIgnoresMouseEvents(true);
+    }
+    app.get_webview_window("main").unwrap().show().unwrap();
+    let app = app.handle().clone();
     thread::spawn(move || {
         if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| exercise(&app))).is_err() {
             app.exit(1);

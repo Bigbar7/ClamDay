@@ -125,6 +125,9 @@ try {
               ];
             case "preview":
               return structuredClone(window.originData);
+            case "drag_capture":
+              window.drags = (window.drags || 0) + 1;
+              return;
             case "dismiss":
               window.dismissed = true;
               return;
@@ -455,6 +458,102 @@ try {
   await page.goto(url + "/capture.html");
   await loc("input").fill("明天带上手写的采访提纲");
   await shot("quick", 490, 108);
+  const entry = loc("input");
+  const selection = () =>
+    entry.evaluate((e) => [
+      e.value,
+      e.selectionStart,
+      e.selectionEnd,
+      e.selectionDirection,
+      e === document.activeElement,
+    ]);
+  const drags = () => page.evaluate(() => window.drags || 0);
+  const move = async (x, y, dx, dy, button = "left") => {
+    await page.mouse.move(x, y);
+    await page.mouse.down({ button });
+    await page.mouse.move(x + dx, y + dy, { steps: 4 });
+    await page.mouse.up({ button });
+  };
+  await entry.fill("keep selection 划出选区");
+  await move(70, 32, 218, 57);
+  assert((await selection())[2] > 1);
+  await page.mouse.dblclick(84, 32);
+  const selected = await selection();
+  assert.equal(selected[0].slice(selected[1], selected[2]).trim(), "keep");
+  assert.equal(await drags(), 0);
+  console.log("PASS select beyond input and double click", selected);
+  for (const [x, y] of [
+    [0, 0],
+    [489, 0],
+    [0, 107],
+    [489, 107],
+    [245, 107],
+    [32, 35],
+    [60, 35],
+    [37, 84],
+    [245, 84],
+    [446, 84],
+  ]) {
+    const prior = await drags();
+    await move(x, y, x > 300 ? -15 : 15, y > 50 ? -10 : 10);
+    assert.equal(await drags(), prior + 1);
+    assert.deepEqual(await selection(), selected);
+    console.log("PASS grab, input focus and selection retained", x, y);
+  }
+  await entry.evaluate((e) => e.setSelectionRange(3, 3));
+  const caret = await selection();
+  await move(245, 84, 10, 4);
+  assert.deepEqual(await selection(), caret);
+  const count = await drags();
+  await move(245, 85, 40, 10, "right");
+  await page.keyboard.down("Control");
+  await move(245, 85, 40, 10);
+  await page.keyboard.up("Control");
+  await page.keyboard.press("Tab");
+  assert(await loc("button").evaluate((e) => document.activeElement === e));
+  await page.keyboard.press("Shift+Tab");
+  assert((await selection())[4]);
+  await entry.evaluate((e) => {
+    e.dispatchEvent(
+      new CompositionEvent("compositionstart", { bubbles: true }),
+    );
+    for (const key of ["Escape", "Enter"])
+      e.dispatchEvent(
+        new KeyboardEvent("keydown", { key, isComposing: true, bubbles: true }),
+      );
+    e.form.requestSubmit();
+  });
+  await move(245, 82, 30, 2);
+  await entry.evaluate((e) =>
+    e.dispatchEvent(new CompositionEvent("compositionend", { bubbles: true })),
+  );
+  assert.equal(await drags(), count);
+  assert(!(await page.evaluate(() => window.dismissed)));
+  assert.equal((await db()).inbox.length, 2);
+  console.log("PASS caret, right button, Control click, Tab, synthetic IME");
+  const failure =
+    "本地写入失败，请检查磁盘剩余空间和数据目录的写入权限。保留本次内容后请重试。".repeat(
+      3,
+    );
+  await page.evaluate((e) => (window.fail = e), failure);
+  await click("button");
+  const alert = loc("[role=alert]");
+  assert.equal(await alert.getAttribute("title"), failure);
+  assert(
+    await alert.evaluate(
+      (e) =>
+        e.scrollWidth > e.clientWidth &&
+        getComputedStyle(e).overflow === "hidden",
+    ),
+  );
+  assert.equal(await drags(), count);
+  await shot("quick-error", 490, 108);
+  await entry.focus();
+  await move(39, 83, 50, 0);
+  assert.equal(await drags(), count + 1);
+  console.log("PASS button, full error title, drag on error text");
+  await page.evaluate(() => (window.fail = null));
+  await entry.fill("明天带上手写的采访提纲");
   await page.keyboard.press("Enter");
   assert(await page.evaluate(() => window.dismissed));
   assert.equal((await db()).inbox[0].text, "明天带上手写的采访提纲");
